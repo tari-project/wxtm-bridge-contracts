@@ -6,15 +6,14 @@
     "wxtmbridge",
     "smartcontracts"
   ],
-  "license": "ISC",
-  "author": "",
   "repository": {
     "type": "git",
     "url": "https://github.com/tari-project/wxtm-bridge-contracts.git",
     "directory": "wxtm-bridge-contracts-typechain"
   },
+  "license": "ISC",
+  "author": "",
   "main": "index.js",
-  "gypfile": false,
   "files": [
     "index.js",
     "index.d.ts",
@@ -33,7 +32,8 @@
     "copy": "../scripts/copy.sh"
   },
   "publishConfig": {
-    "registry": "https://registry.npmjs.org/",
-    "access": "public"
-  }
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "gypfile": false
 }

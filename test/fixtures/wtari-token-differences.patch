@@ -1,0 +1,17 @@
+--- wXTM
++++ wTARI
+@@ -3 +3 @@
+-import { EIP3009 } from "./extensions/EIP3009.sol";
++import { EIP3009V2 } from "./extensions/EIP3009V2.sol";
+@@ -5 +5 @@
+-contract TOKEN is OFTUpgradeable, EIP3009, AccessControlUpgradeable {
++contract TOKEN is OFTUpgradeable, EIP3009V2, AccessControlUpgradeable {
+@@ -11 +11 @@
+-function initializeV1(
++function initialize(
+@@ -16 +16 @@
+-) external reinitializer(2) {
++) external initializer {
+@@ -19 +19 @@
+-__EIP712_init(_symbol, _version);
++__EIP712_init(_name, _version);

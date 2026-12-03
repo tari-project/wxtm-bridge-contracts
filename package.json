@@ -20,15 +20,21 @@
     "lint": "$npm_execpath run lint:js && $npm_execpath run lint:sol",
     "lint:fix": "eslint --fix '**/*.{js,ts,json}' && prettier --write . && solhint 'contracts/**/*.sol' --fix --noPrompt",
     "lint:js": "eslint '**/*.{js,ts,json}' && prettier --check .",
-    "lint:sol": "solhint 'contracts/**/*.sol'",
+    "lint:sol": "solhint --disc 'contracts/**/*.sol'",
     "test": "$npm_execpath run test:forge && $npm_execpath run test:hardhat",
     "test:forge": "forge test",
     "test:hardhat": "hardhat test --typecheck",
+    "upgrade-calldata:wtari": "ts-node --transpile-only scripts/wtari.ts upgrade-calldata:wtari",
     "verify:wtari": "ts-node --transpile-only scripts/wtari.ts verify:wtari",
     "verify:wtari-package": "hardhat verify:wtari-package"
   },
   "resolutions": {
     "ethers": "^5.7.2",
+    "hardhat-deploy": "0.12.4"
+  },
+  "overrides": {
+    "ethers": "^5.7.2",
+    "form-data": "^4.0.4",
     "hardhat-deploy": "0.12.4"
   },
   "devDependencies": {
@@ -79,17 +85,12 @@
     "typescript": "^5.4.4"
   },
   "engines": {
-    "node": ">=18.16.0"
+    "node": ">=22"
   },
   "pnpm": {
     "overrides": {
       "ethers": "^5.7.2",
       "hardhat-deploy": "0.12.4"
     }
-  },
-  "overrides": {
-    "ethers": "^5.7.2",
-    "hardhat-deploy": "0.12.4",
-    "form-data": "^4.0.4"
   }
 }

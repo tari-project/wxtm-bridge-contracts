@@ -12,6 +12,7 @@ import { getDeploymentAddressAndAbi } from '@layerzerolabs/lz-evm-sdk-v2'
 
 import { WTARI_PROXY_ADMIN_NAME, WTARI_RECORD_NAMES, packageDeploymentProblems } from '../utils/deployments-manifest'
 import { checkHasCode, checkSafe } from '../utils/safe'
+import { getDeployments } from '../wxtm-bridge-contracts-typechain/deployments'
 
 export interface WtariChainConfig {
     // Hardhat network for this chain; hardhat.config.ts adds it unless defined there by hand.
@@ -24,6 +25,8 @@ export interface WtariChainConfig {
     lowMintDailyLimit: string
     mintLowSafe: string
     mintHighSafe: string
+    guardian: string
+    ootleHrp: string
     proxyAdminOwner: string
     confirmations: number
     // Ethereum chain whose mint Safes (REFERENCE_SAFES) the mint Safes must match.
@@ -62,12 +65,14 @@ const DEFAULT_ADMIN_ROLE = ethers.constants.HashZero
 const MINTER_ROLE = ethers.utils.id('MINTER_ROLE')
 const LOW_MINTER_ROLE = ethers.utils.id('LOW_MINTER_ROLE')
 const HIGH_MINTER_ROLE = ethers.utils.id('HIGH_MINTER_ROLE')
+const PAUSER_ROLE = ethers.utils.id('PAUSER_ROLE')
 const HIGH_MINT_THRESHOLD = ethers.utils.parseEther('100000')
 const ROLE_NAMES: { [role: string]: string } = {
     [DEFAULT_ADMIN_ROLE]: 'DEFAULT_ADMIN_ROLE',
     [MINTER_ROLE]: 'MINTER_ROLE',
     [LOW_MINTER_ROLE]: 'LOW_MINTER_ROLE',
     [HIGH_MINTER_ROLE]: 'HIGH_MINTER_ROLE',
+    [PAUSER_ROLE]: 'PAUSER_ROLE',
 }
 // EIP-1967 storage slots
 const ADMIN_SLOT = '0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103'
@@ -123,6 +128,10 @@ export function readWtariConfig(chainId: number): WtariChainConfig {
     if (config.production !== (config.referenceChainId === 1)) {
         throw new Error(`${file}: "production" must be true exactly when referenceChainId is 1 (Ethereum mainnet)`)
     }
+    const expectedHrp = config.production ? 'otl_' : 'otl_esm_'
+    if (config.ootleHrp !== expectedHrp) {
+        throw new Error(`${file}: "ootleHrp" must be ${expectedHrp}`)
+    }
     if (config.explorer) {
         const url = new URL(config.explorer.apiURL)
         if (url.protocol !== 'https:' || url.host !== 'api.etherscan.io') {
@@ -147,19 +156,37 @@ export function listWtariConfigs(): [number, WtariChainConfig][] {
     return configs
 }
 
-async function checkSafes(
+export async function checkSafes(
     provider: providers.Provider,
     referenceProvider: providers.Provider,
-    config: WtariChainConfig
+    config: WtariChainConfig,
+    ...deployers: (string | undefined)[]
 ) {
+    assertGuardianConfigured(config)
     const reference = REFERENCE_SAFES[config.referenceChainId]
     if (!reference) throw new Error(`No reference Safes for referenceChainId ${config.referenceChainId}`)
     if ((await referenceProvider.getNetwork()).chainId !== config.referenceChainId) {
         throw new Error(`Reference provider is not on chain ${config.referenceChainId}`)
     }
-    await checkSafe(provider, 'mintLowSafe', config.mintLowSafe, referenceProvider, reference.mintLowSafe)
-    await checkSafe(provider, 'mintHighSafe', config.mintHighSafe, referenceProvider, reference.mintHighSafe)
-    const { threshold: adminThreshold } = await checkSafe(provider, 'proxyAdminOwner', config.proxyAdminOwner)
+    const lowSafe = await checkSafe(
+        provider,
+        'mintLowSafe',
+        config.mintLowSafe,
+        referenceProvider,
+        reference.mintLowSafe
+    )
+    const highSafe = await checkSafe(
+        provider,
+        'mintHighSafe',
+        config.mintHighSafe,
+        referenceProvider,
+        reference.mintHighSafe
+    )
+    const { threshold: adminThreshold, owners: adminOwners } = await checkSafe(
+        provider,
+        'proxyAdminOwner',
+        config.proxyAdminOwner
+    )
 
     const low = config.mintLowSafe.toLowerCase()
     const high = config.mintHighSafe.toLowerCase()
@@ -167,21 +194,51 @@ async function checkSafes(
     if (low === high) throw new Error('mintLowSafe and mintHighSafe must be different Safes')
     if (admin === low || admin === high) throw new Error('proxyAdminOwner must differ from both mint Safes')
     if (adminThreshold.lt(2)) throw new Error(`proxyAdminOwner threshold ${adminThreshold} must be at least 2`)
+    const guardian = await checkSafe(provider, 'guardian', config.guardian)
+    const forbidden = [
+        config.proxyAdminOwner,
+        config.mintLowSafe,
+        config.mintHighSafe,
+        ...adminOwners,
+        ...lowSafe.owners,
+        ...highSafe.owners,
+        ...deployers.filter((address): address is string => address !== undefined),
+    ].map((a) => a.toLowerCase())
+    if (
+        [config.guardian, ...guardian.owners].some((a) => forbidden.includes(a.toLowerCase())) ||
+        (await Promise.all(guardian.owners.map((a) => provider.getCode(a)))).some((code) => code !== '0x')
+    ) {
+        throw new Error('guardian must have plain-key owners with no overlap with admin, mint Safes or deployer')
+    }
+    if (config.production) {
+        const mintOwners = [...lowSafe.owners, ...highSafe.owners].map((a) => a.toLowerCase())
+        if (
+            adminOwners.some((a) => mintOwners.includes(a.toLowerCase())) ||
+            (await Promise.all(adminOwners.map((a) => provider.getCode(a)))).some((code) => code !== '0x')
+        ) {
+            throw new Error('production proxyAdminOwner must have plain-key owners disjoint from mint Safe owners')
+        }
+    }
+    return guardian
 }
 
-/** Roles and ownership `account` holds on wTARI / wTARIController / wTARIProxyAdmin. */
-async function heldControl(token: Contract, controller: Contract, proxyAdmin: Contract, account: string) {
+export function assertGuardianConfigured(config: WtariChainConfig) {
+    if (!ethers.utils.isAddress(config.guardian ?? '') || config.guardian === ethers.constants.AddressZero) {
+        throw new Error('guardian must be a nonzero official Safe, configure the guardian placeholder first')
+    }
+    if (!['otl_', 'otl_esm_'].includes(config.ootleHrp)) throw new Error('invalid Ootle HRP')
+}
+
+/** Roles and ownership `account` holds on the wTARI deployment. */
+async function heldControl(roleContracts: Record<string, Contract>, proxyAdmin: Contract, account: string) {
     const held: string[] = []
-    for (const [name, contract] of [
-        ['wTARI', token],
-        ['wTARIController', controller],
-    ] as const) {
+    for (const [name, contract] of Object.entries(roleContracts)) {
         for (const role of Object.keys(ROLE_NAMES)) {
             if (await contract.hasRole(role, account)) held.push(`${name} ${ROLE_NAMES[role]}`)
         }
     }
     for (const [name, contract] of [
-        ['wTARI', token],
+        ['wTARI', roleContracts.wTARI],
         [PROXY_ADMIN_NAME, proxyAdmin],
     ] as const) {
         if ((await contract.owner()).toLowerCase() === account.toLowerCase()) held.push(`${name} owner`)
@@ -209,9 +266,10 @@ export function initializeArgs(config: WtariChainConfig, tokenAddress: string) {
             config.mintLowSafe,
             config.mintHighSafe,
             config.proxyAdminOwner,
+            config.guardian,
             ethers.utils.parseEther(config.lowMintDailyLimit),
         ],
-        wTARIBridge: [tokenAddress],
+        wTARIBridge: [tokenAddress, config.proxyAdminOwner, config.guardian],
     }
 }
 
@@ -320,15 +378,23 @@ export async function deployWtari(
     lzEndpoint: string,
     referenceProvider: providers.Provider
 ): Promise<SafeTransaction | undefined> {
+    const recorded = Object.keys(await hre.deployments.all()).filter((name) => name.startsWith('wTARI'))
+    if (recorded.length > 0)
+        throw new Error(`wTARI chain already recorded (${recorded.join(', ')}); use upgrade-calldata:wtari`)
+    assertGuardianConfigured(config)
+    assertProductionRpc(config)
+    const listed = getDeployments(Number(await hre.getChainId()))
+    if (Object.entries(listed).some(([name, value]) => name.startsWith('wTARI') && value !== undefined))
+        throw new Error(
+            'wTARI chain already recorded in the package; import its records and use upgrade-calldata:wtari'
+        )
     const { deploy, read } = hre.deployments
     const provider = hre.ethers.provider
 
-    // Before any transaction: a production chain must not deploy through the public fallback RPC.
-    assertProductionRpc(config)
-    await checkSafes(provider, referenceProvider, config)
+    const { deployer } = await hre.getNamedAccounts()
+    await checkSafes(provider, referenceProvider, config, deployer)
     await checkHasCode(provider, 'LayerZero endpoint', lzEndpoint)
 
-    const { deployer } = await hre.getNamedAccounts()
     console.log(`Network: ${hre.network.name}`)
     console.log(`Deployer: ${deployer}`)
 
@@ -369,7 +435,7 @@ export async function deployWtari(
 
     const bridge = await deploy('wTARIBridge', {
         from: deployer,
-        args: [],
+        args: [config.ootleHrp],
         deterministicDeployment: SALTS.wTARIBridge,
         log: true,
         waitConfirmations: config.confirmations,
@@ -396,9 +462,10 @@ export async function fetchLogs(
     provider: Pick<providers.JsonRpcProvider, 'getBlockNumber' | 'send'>,
     addresses: string[],
     fromBlock: number,
-    topics: (string | string[])[]
+    topics: (string | string[])[],
+    toBlockNumber?: number
 ) {
-    const latest = await provider.getBlockNumber()
+    const latest = toBlockNumber ?? (await provider.getBlockNumber())
     const logs: providers.Log[] = []
     let range = LOG_BLOCK_RANGE
     let start = fromBlock
@@ -439,7 +506,7 @@ async function fetchReceipts(provider: providers.Provider, hashes: string[]) {
  * Every RoleGranted ever emitted must be for an expected [role, account] pair (a grant later revoked still
  * counts), and every expected pair must be held according to the replayed events.
  */
-function compareRoleHolders(name: string, events: ethers.utils.LogDescription[], expected: [string, string][]) {
+export function compareRoleHolders(name: string, events: ethers.utils.LogDescription[], expected: [string, string][]) {
     const wanted = new Set(expected.map(([role, account]) => `${role}:${account.toLowerCase()}`))
     const holders = new Set<string>()
     const failures: string[] = []
@@ -468,7 +535,7 @@ export const MIN_CREATION_CONFIRMATIONS = 64
  * Highest finalized block number, from the `finalized` tag; if the RPC does not support it, the latest block
  * minus MIN_CREATION_CONFIRMATIONS - 1 (so a block at or below it has at least that many confirmations).
  */
-async function finalizedBlockNumber(provider: providers.Provider): Promise<number> {
+export async function finalizedBlockNumber(provider: providers.Provider): Promise<number> {
     let finalized: providers.Block | null = null
     try {
         finalized = await provider.getBlock('finalized')
@@ -568,7 +635,7 @@ function maskImmutables(code: string, immutableReferences: { [id: string]: { sta
 type ImmutableReferences = { [id: string]: { start: number; length: number }[] }
 
 /** Compiled runtime bytecode, immutable references and storage slots of one of our contracts. */
-async function compiledContract(hre: HardhatRuntimeEnvironment, contractName: string) {
+export async function compiledContract(hre: HardhatRuntimeEnvironment, contractName: string) {
     const sourceName = `contracts/${contractName}.sol`
     const buildInfo = await hre.artifacts.getBuildInfo(`${sourceName}:${contractName}`)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -584,7 +651,7 @@ async function compiledContract(hre: HardhatRuntimeEnvironment, contractName: st
     return { code: `0x${output.evm.deployedBytecode.object}`, immutableReferences, immutableNames, slots }
 }
 
-async function sameRuntimeCode(
+export async function sameRuntimeCode(
     provider: providers.Provider,
     address: string,
     compiledCode: string,
@@ -621,10 +688,11 @@ export function officialLzEndpoint(eid: number, chainId: number) {
 }
 
 // Arachnid's deterministic-deployment-proxy, hardhat-deploy's default CREATE2 factory (calldata = salt ‖ initcode).
-const CREATE2_FACTORY = '0x4e59b44847b379578588920ca78fbf26c0b4956c'
+export const CREATE2_FACTORY = '0x4e59b44847b379578588920ca78fbf26c0b4956c'
 // Immutables per implementation; each is masked in the bytecode comparison and checked via its getter.
 const CHECKED_IMMUTABLES: { [contractName: string]: string[] } = {
     wTARI: ['endpoint', 'decimalConversionRate'],
+    wTARIBridge: ['OOTLE_PREFIX', 'OOTLE_HRP_LENGTH'],
 }
 const CREATE2_FACTORY_RUNTIME =
     '0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3'
@@ -635,9 +703,16 @@ export interface ExpectedCreation {
     initCode: string
 }
 
-function create2(salt: string, initCode: string): ExpectedCreation {
+export function create2(salt: string, initCode: string): ExpectedCreation {
     const address = ethers.utils.getCreate2Address(CREATE2_FACTORY, salt, ethers.utils.keccak256(initCode))
     return { address, salt, initCode }
+}
+
+export function proxyCreationCode(args: unknown[]) {
+    return ethers.utils.hexConcat([
+        TransparentUpgradeableProxy.bytecode,
+        ethers.utils.defaultAbiCoder.encode(['address', 'address', 'bytes'], args),
+    ])
 }
 
 // Defined in utils/deployments-manifest.ts (Node builtins only) so the publish workflow's check job can use it.
@@ -651,16 +726,10 @@ export async function expectedWtariCreations(
 ) {
     const coder = ethers.utils.defaultAbiCoder
     const proxyInitCode = (implementation: string, admin: string, abi: unknown[], args: unknown[]) =>
-        ethers.utils.hexConcat([
-            TransparentUpgradeableProxy.bytecode,
-            coder.encode(
-                ['address', 'address', 'bytes'],
-                [
-                    implementation,
-                    admin,
-                    new ethers.utils.Interface(abi as string[]).encodeFunctionData('initialize', args),
-                ]
-            ),
+        proxyCreationCode([
+            implementation,
+            admin,
+            new ethers.utils.Interface(abi as string[]).encodeFunctionData('initialize', args),
         ])
     const tokenArtifact = await hre.artifacts.readArtifact('wTARI')
     const controllerArtifact = await hre.artifacts.readArtifact('wTARIController')
@@ -684,21 +753,40 @@ export async function expectedWtariCreations(
         SALTS.wTARIController,
         proxyInitCode(controllerImplementation.address, admin.address, controllerArtifact.abi, args.wTARIController)
     )
-    const bridgeImplementation = create2(SALTS.wTARIBridge, bridgeArtifact.bytecode)
+    const bridgeImplementation = create2(
+        SALTS.wTARIBridge,
+        ethers.utils.hexConcat([bridgeArtifact.bytecode, coder.encode(['string'], [config.ootleHrp])])
+    )
     const bridge = create2(
         SALTS.wTARIBridge,
         proxyInitCode(bridgeImplementation.address, admin.address, bridgeArtifact.abi, args.wTARIBridge)
     )
+    // An upgrade changes implementation creation code, never the original proxy creation calldata.
+    const preservedProxy = async (name: 'wTARIController' | 'wTARIBridge', fresh: ExpectedCreation) => {
+        const local = hre.network.name === config.network.name
+        const read = async (record: string) => {
+            if (local) return hre.deployments.getOrNull(record)
+            const file = path.join(hre.config.paths.deployments, config.network.name, `${record}.json`)
+            return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+        }
+        const deployed = await read(name)
+        if (!deployed?.linkedData?.wtari?.upgraded) return fresh
+        const original = await read(`${name}_Proxy`)
+        if (!original?.args) throw new Error(`${name}: original proxy creation args missing`)
+        return create2(SALTS[name], proxyCreationCode(original.args))
+    }
+    const controllerProxy = await preservedProxy('wTARIController', controller)
+    const bridgeProxy = await preservedProxy('wTARIBridge', bridge)
     return {
         [PROXY_ADMIN_NAME]: admin,
         wTARI: token,
         wTARI_Proxy: token,
         wTARI_Implementation: tokenImplementation,
-        wTARIController: controller,
-        wTARIController_Proxy: controller,
+        wTARIController: controllerProxy,
+        wTARIController_Proxy: controllerProxy,
         wTARIController_Implementation: controllerImplementation,
-        wTARIBridge: bridge,
-        wTARIBridge_Proxy: bridge,
+        wTARIBridge: bridgeProxy,
+        wTARIBridge_Proxy: bridgeProxy,
         wTARIBridge_Implementation: bridgeImplementation,
     }
 }
@@ -746,6 +834,7 @@ export async function checkWtariDeployment(
         preGrant?: boolean
     } = {}
 ) {
+    assertGuardianConfigured(config)
     const { get } = hre.deployments
     const provider = hre.ethers.provider
     const failures: string[] = []
@@ -753,7 +842,7 @@ export async function checkWtariDeployment(
     assertProductionRpc(config)
     const expectedLzEndpoint = options.expectedLzEndpoint ?? officialLzEndpoint(config.network.eid, chainId)
 
-    await checkSafes(provider, referenceProvider, config)
+    const checkedGuardian = await checkSafes(provider, referenceProvider, config)
 
     // Every record must be at the CREATE2 address implied by our compiled code, salts and config. CREATE2 ties
     // the address to the exact creation code, so nothing else can have run at construction.
@@ -777,9 +866,17 @@ export async function checkWtariDeployment(
         (await hre.artifacts.readArtifact('wTARIController')).abi,
         provider
     )
-    const bridge = { address: expected.wTARIBridge.address }
+    const bridge = new Contract(
+        expected.wTARIBridge.address,
+        (await hre.artifacts.readArtifact('wTARIBridge')).abi,
+        provider
+    )
     const proxyAdmin = new Contract(expected[PROXY_ADMIN_NAME].address, ProxyAdmin.abi, provider)
-    const roleContracts: { [name: string]: Contract } = { wTARI: token, wTARIController: controller }
+    const roleContracts: { [name: string]: Contract } = {
+        wTARI: token,
+        wTARIController: controller,
+        wTARIBridge: bridge,
+    }
     const minterGranted: boolean = await token.hasRole(MINTER_ROLE, controller.address)
     // Computed from the proven addresses, so signers can compare the queued Safe tx byte for byte. It is only
     // returned (for the caller to print) once the whole check has passed.
@@ -794,6 +891,9 @@ export async function checkWtariDeployment(
         ['wTARIController', LOW_MINTER_ROLE, config.mintLowSafe],
         ['wTARIController', HIGH_MINTER_ROLE, config.mintHighSafe],
         ['wTARIController', DEFAULT_ADMIN_ROLE, config.proxyAdminOwner],
+        ['wTARIController', PAUSER_ROLE, config.guardian],
+        ['wTARIBridge', DEFAULT_ADMIN_ROLE, config.proxyAdminOwner],
+        ['wTARIBridge', PAUSER_ROLE, config.guardian],
     ]
     for (const [name, role, account] of expectedRoles) {
         if (!(await roleContracts[name].hasRole(role, account))) {
@@ -851,7 +951,10 @@ export async function checkWtariDeployment(
     }
     for (const account of accounts) {
         if (!account) continue
-        for (const held of await heldControl(token, controller, proxyAdmin, account)) {
+        if ([config.guardian, ...checkedGuardian.owners].some((a) => a.toLowerCase() === account.toLowerCase())) {
+            failures.push(`guardian or guardian owner overlaps deployer ${account}`)
+        }
+        for (const held of await heldControl(roleContracts, proxyAdmin, account)) {
             failures.push(`deployer ${account} holds ${held}`)
         }
     }
@@ -880,29 +983,32 @@ export async function checkWtariDeployment(
     }
 
     // Two scans in total: role / peer / enforced-option events of both contracts, and wTARI mints.
-    const fromBlock = Math.min(tokenCreation.blockNumber, controllerCreation.blockNumber)
+    const fromBlock = Math.min(tokenCreation.blockNumber, controllerCreation.blockNumber, bridgeCreation.blockNumber)
     const eventTopics = [
         ['RoleGranted', 'RoleRevoked', 'PeerSet', 'EnforcedOptionSet'].map((n) => EVENTS.getEventTopic(n)),
     ]
-    const eventLogs = await fetchLogs(provider, [token.address, controller.address], fromBlock, eventTopics)
+    const eventLogs = await fetchLogs(
+        provider,
+        [token.address, controller.address, bridge.address],
+        fromBlock,
+        eventTopics
+    )
     const eventsOf = (address: string) =>
         eventLogs
             .filter((log) => log.address.toLowerCase() === address.toLowerCase())
             .map((log) => EVENTS.parseLog(log))
     const tokenEvents = eventsOf(token.address)
     const controllerEvents = eventsOf(controller.address)
-    failures.push(
-        ...compareRoleHolders(
-            'wTARI',
-            tokenEvents,
-            expectedRoles.filter(([name]) => name === 'wTARI').map(([, role, account]) => [role, account])
-        ),
-        ...compareRoleHolders(
-            'wTARIController',
-            controllerEvents,
-            expectedRoles.filter(([name]) => name === 'wTARIController').map(([, role, account]) => [role, account])
-        )
-    )
+    for (const [name, events] of [
+        ['wTARIBridge', eventsOf(bridge.address)],
+        ['wTARI', tokenEvents],
+        ['wTARIController', controllerEvents],
+    ] as const) {
+        const roles = expectedRoles
+            .filter(([contract]) => contract === name)
+            .map(([, role, account]): [string, string] => [role, account])
+        failures.push(...compareRoleHolders(name, events, roles))
+    }
     const minterGrants = tokenEvents.filter((e) => e.name === 'RoleGranted' && e.args.role === MINTER_ROLE)
     if (minterGrants.length !== (minterGranted ? 1 : 0)) {
         failures.push(
@@ -983,7 +1089,10 @@ export async function checkWtariDeployment(
         for (const name of uncheckedImmutables(contractName, compiled.immutableNames)) {
             failures.push(`${contractName}: immutable ${name} is not checked by check:wtari`)
         }
-        if (!(await sameRuntimeCode(provider, implementation, compiled.code, compiled.immutableReferences))) {
+        if (await sameRuntimeCode(provider, implementation, compiled.code, compiled.immutableReferences)) {
+            if (contractName === 'wTARIBridge' && (await bridge.ootleHrp()) !== config.ootleHrp)
+                failures.push('wTARIBridge: Ootle HRP differs from config')
+        } else {
             failures.push(
                 `${contractName} implementation ${implementation}: runtime bytecode differs from the compiled artifact`
             )
@@ -1304,7 +1413,7 @@ async function assertChain(hre: HardhatRuntimeEnvironment, chain: number) {
 }
 
 /** Production chains must not fall back to a public default RPC. */
-function assertProductionRpc(config: WtariChainConfig) {
+export function assertProductionRpc(config: WtariChainConfig) {
     if (config.production && !process.env[config.network.rpcUrlEnv]) {
         throw new Error(`${config.network.rpcUrlEnv} must be set for a production chain`)
     }

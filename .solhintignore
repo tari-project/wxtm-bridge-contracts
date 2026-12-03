@@ -1,0 +1,2 @@
+# Exact deployed mainnet source, pinned by wXTM.test.ts; new EIP3009V2 remains linted.
+contracts/extensions/EIP3009.sol

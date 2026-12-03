@@ -26,7 +26,9 @@ describe('deploy/wxtm scripts', function () {
                 proxy: {
                     proxyContract: 'OpenZeppelinTransparentProxy',
                     owner: admin.address,
-                    execute: { init: { methodName: 'initialize', args: [from, from, from, admin.address, 0] } },
+                    execute: {
+                        init: { methodName: 'initialize', args: [from, from, from, admin.address, guardian, 0] },
+                    },
                 },
             })
         ).address
@@ -93,7 +95,7 @@ describe('deploy/wxtm scripts', function () {
         await deployments.fixture(['none'])
         const [deployer, admin] = await hre.ethers.getSigners()
         // As after a deploy whose proxy was not initialised: the record exists, the role does not.
-        const wxtm = (await deployments.deploy('wXTMStandIn', { contract: 'wTARIBridge', from: deployer.address }))
+        const wxtm = (await deployments.deploy('wXTMStandIn', { contract: 'wXTMBridge', from: deployer.address }))
             .address
         const record = (methodName: string) =>
             deployments.save('wXTM', {

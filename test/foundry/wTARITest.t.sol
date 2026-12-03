@@ -10,8 +10,29 @@ import { ERC1271WalletMock } from "../mocks/ERC1271WalletMock.sol";
 import { EIP3009V2 } from "../../contracts/extensions/EIP3009V2.sol";
 import { TestHelperOz5 } from "@layerzerolabs/test-devtools-evm-foundry/contracts/TestHelperOz5.sol";
 import { IAccessControl } from "@openzeppelin/contracts/access/IAccessControl.sol";
+import { IERC1271 } from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import { Initializable } from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import { TransparentUpgradeableProxy } from "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
+
+contract ReenteringERC1271Wallet {
+    wTARIBridge private immutable bridge;
+    string private destination;
+
+    constructor(wTARI token, wTARIBridge target, string memory tariAddress) {
+        bridge = target;
+        destination = tariAddress;
+        token.approve(address(target), 1000 ether);
+    }
+
+    // The verifier invokes this selector with STATICCALL even though the wallet attempts a state change.
+    function isValidSignature(bytes32, bytes calldata) external returns (bytes4) {
+        (bool success, ) = address(bridge).call{ gas: 500_000 }(
+            abi.encodeCall(wTARIBridge.bridgeToTari, (destination, 1000 ether))
+        );
+        require(!success, "signature callback burned tokens");
+        return IERC1271.isValidSignature.selector;
+    }
+}
 
 contract wTARITest is TestHelperOz5 {
     event TokensUnwrapped(address from, string targetTariAddress, uint256 amount, uint256 nonce);
@@ -20,7 +41,7 @@ contract wTARITest is TestHelperOz5 {
     bytes32 private constant LOW_MINTER_ROLE = keccak256("LOW_MINTER_ROLE");
     bytes32 private constant HIGH_MINTER_ROLE = keccak256("HIGH_MINTER_ROLE");
     string private constant OOTLE_ADDRESS =
-        "otl_esm_1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqsqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq7v9kn6";
+        "otl_esm_1ute2uzn2h388r2yy49su2qz3tavwxzm25kpdmrdk5ev5tcyd94mw9u4wpf4tcnn34zz2jcw9qpg47k8rpd42tqka3km2vk29uzxj6as8vmecs";
 
     uint32 private aEid = 1;
     uint256 private constant LOW_MINT_DAILY_LIMIT = 250_000 ether;
@@ -31,6 +52,7 @@ contract wTARITest is TestHelperOz5 {
     wTARIController private controller;
     SafeMock private lowSafe;
     SafeMock private highSafe;
+    SafeMock private guardian;
 
     address private admin;
     address private safeOwner;
@@ -46,6 +68,7 @@ contract wTARITest is TestHelperOz5 {
         owners[0] = safeOwner;
         lowSafe = new SafeMock(SAFE_SINGLETON, owners, 1);
         highSafe = new SafeMock(SAFE_SINGLETON, owners, 1);
+        guardian = new SafeMock(SAFE_SINGLETON, owners, 1);
 
         super.setUp();
         setUpEndpoints(1, LibraryType.UltraLightNode);
@@ -67,6 +90,7 @@ contract wTARITest is TestHelperOz5 {
                     address(lowSafe),
                     address(highSafe),
                     admin,
+                    address(guardian),
                     LOW_MINT_DAILY_LIMIT
                 )
             )
@@ -74,8 +98,8 @@ contract wTARITest is TestHelperOz5 {
         bridge = wTARIBridge(
             _deployContractAndProxy(
                 type(wTARIBridge).creationCode,
-                abi.encode(),
-                abi.encodeWithSelector(wTARIBridge.initialize.selector, address(token))
+                abi.encode("otl_esm_"),
+                abi.encodeWithSelector(wTARIBridge.initialize.selector, address(token), admin, address(guardian))
             )
         );
 
@@ -97,10 +121,10 @@ contract wTARITest is TestHelperOz5 {
         token.initialize("WrappedTARI", "wTARI", "1", user);
 
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        controller.initialize(address(token), user, user, user, 1);
+        controller.initialize(address(token), user, user, user, address(guardian), 1);
 
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        bridge.initialize(user);
+        bridge.initialize(user, admin, address(guardian));
     }
 
     function test_mint_low_only_by_low_safe() public {
@@ -205,7 +229,8 @@ contract wTARITest is TestHelperOz5 {
         vm.expectRevert(wTARIBridge.InvalidTargetTariAddress.selector);
         bridge.bridgeToTariWithAuthorization("", 1000 ether, 0, block.timestamp + 1, bytes32(0), 0, 0, 0);
 
-        // 128 bytes is still accepted.
+        // NUL bytes cannot be an Ootle address.
+        vm.expectRevert(wTARIBridge.InvalidTargetTariAddress.selector);
         bridge.bridgeToTari(string(new bytes(128)), 1000 ether);
         vm.stopPrank();
     }
@@ -281,6 +306,32 @@ contract wTARITest is TestHelperOz5 {
         (v, r, s) = vm.sign(userKey, digest);
         token.transferWithAuthorization(address(wallet), admin, 1000 ether, 0, validBefore, authNonce, v, r, s);
         assertEq(token.balanceOf(admin), 1000 ether);
+        assertTrue(token.authorizationState(address(wallet), authNonce));
+    }
+
+    function test_erc1271_signature_callback_cannot_burn_again() public {
+        ReenteringERC1271Wallet wallet = new ReenteringERC1271Wallet(token, bridge, OOTLE_ADDRESS);
+        vm.prank(safeOwner);
+        lowSafe.exec(address(controller), abi.encodeCall(wTARIController.mintLowAmount, (address(wallet), 2000 ether)));
+
+        bytes32 authNonce = keccak256("reenter");
+        vm.expectEmit(true, true, true, true, address(bridge));
+        emit TokensUnwrapped(address(wallet), OOTLE_ADDRESS, 1000 ether, 0);
+        vm.prank(address(wallet));
+        bridge.bridgeToTariWithAuthorization(
+            OOTLE_ADDRESS,
+            1000 ether,
+            0,
+            block.timestamp + 1 hours,
+            authNonce,
+            27,
+            bytes32(0),
+            bytes32(0)
+        );
+
+        assertEq(token.balanceOf(address(wallet)), 1000 ether);
+        assertEq(token.allowance(address(wallet), address(bridge)), 1000 ether);
+        assertEq(token.totalSupply(), 1000 ether);
         assertTrue(token.authorizationState(address(wallet), authNonce));
     }
 

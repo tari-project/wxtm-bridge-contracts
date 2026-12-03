@@ -37,8 +37,8 @@ href="https://docs.layerzero.network/v2/developers/evm/technical-reference/dvn-a
   the deployed bytecode; only the recorded solc input reproduces it. Sepolia and Base Sepolia wXTM run an older test
   build (`initializeV7`).
 - wTARI has its own EIP-3009 extension (`contracts/extensions/EIP3009V2.sol`) and is no longer a renamed wXTM.
-- `test/hardhat/storageLayout.test.ts` checks the current wXTM, wXTMBridge, wXTMController and wTARI sources against
-  the storage layout of every recorded `<name>_Implementation.json`, and `upgrade-calldata:wxtm` refuses an
+- `test/hardhat/storageLayout.test.ts` checks the current wXTM and wTARI tokens, bridges and controllers against
+  the storage layout of every recorded `<name>_Implementation.json`. Both upgrade calldata commands refuse an
   implementation whose layout cannot upgrade the recorded one. `_authorizationStates` in both EIP-3009 extensions is
   plain storage in slot 0 with no gap: never add plain state variables to a base contract or reorder the inheritance.
 - wXTM's `initializeV1` (`reinitializer(2)`) runs every parent initializer. An upgrade initializer must instead be a
@@ -73,11 +73,44 @@ Integrators, our frontend included, must sign wTARI authorizations with `validAf
 example 60 seconds): `validAfter = now` from the signer's clock reverts with `EIP3009_AuthorizationNotYetValid` when the
 block has that same timestamp or the clock runs fast.
 
-**Release block:** the live Base Sepolia wTARI (`deployments/base-sepolia-testnet`) still runs the previous build:
-EIP-712 domain name `wTARI`, `validAfter` inclusive, EOA signatures only. Its recorded addresses are no longer the
-CREATE2 addresses of the current source, so `verify:wtari-package` (run by the publish workflow) and
-`check:wtari --chain 84532` fail. No package can be released, wXTM-only releases included, until the owner redeploys
-wTARI on Base Sepolia and runs `export-deployments`.
+**Release block.** The Base Sepolia records in `deployments/base-sepolia-testnet` describe the legacy token with
+EIP-712 domain name `wTARI`, inclusive `validAfter`, and EOA signatures only. Its recorded token proxy and
+implementation addresses differ from the current source's CREATE2 addresses. Bridge and controller upgrades
+preserve their proxy addresses and leave the token at its recorded address. The publish workflow requires a
+passing `npm run verify:wtari-package`, which requires every exported wTARI address to match the current fresh
+deployment's CREATE2 address. `check:wtari` applies the same address requirement to deployment records, and
+the exporter uses that check for changed address sets. A successful in-place upgrade therefore leaves the
+Base Sepolia package release blocked. `deploy:wtari` refuses to send a transaction on a chain with existing
+wTARI deployment or package records.
+
+From a committed checkout, run `npm run upgrade-calldata:wtari -- --chain <chainId> --contract <contractName>`
+with `wTARIBridge` or `wTARIController` to print the ProxyAdmin `upgradeAndCall` transaction. Set the configured
+reference RPC environment variable and, on production chains, the target RPC environment variable.
+`--deploy-implementation` deploys a missing implementation and requires `KMS_KEY_ID` in production. If it is
+awaiting finality, rerun without the flag once the creation transaction is finalized. Execute the upgrade through
+the proxy-admin Safe, then rerun with `--check` to verify finalized setup, bytecode, roles, and original proxy
+identity. A passing `--check` writes the updated proxy and implementation records and preserves the original
+proxy creation record and bridge start block. Run `npx hardhat compile` first if the checkout lacks current build
+artifacts.
+
+Set `guardian` in `deploy/wtari/<chainId>.json` to a reviewed Safe address with plain-key owners and no overlap
+with the admin Safe, mint Safes, or deployer. Zero placeholders block deploy, check, and upgrade operations.
+Set `ootleHrp` to `otl_` for production chains or `otl_esm_` for test chains. The guardian can pause each
+contract, and only the admin can unpause it. Pausing the bridge stops both unwrap entry points. Pausing the
+controller stops both mint entry points. On an existing proxy, those entry points stay disabled until the
+ProxyAdmin runs `initializeV2` through `upgradeAndCall`.
+
+The current wTARI bridge implementation requires at least 1000 tokens and an amount divisible by `1e12` base
+units at both unwrap entry points. Ootle destinations require the implementation's fixed HRP (`otl_esm_` on Base
+Sepolia, `otl_` on Base mainnet), separator `1`, and lowercase Bech32m data characters. Encoder length bounds
+(118..220 and 114..216 respectively) include optional destination tags. Validate checksums, canonical padding, and
+Ristretto keys off-chain before authorizing a burn. This repository does not verify backend payout or refund behavior.
+
+Use the [review checklist](deployments/wtari-review-checklist.md) and its
+[Base Sepolia copy](deployments/base-sepolia-testnet/wtari-review-checklist.md), including the guardian and pause drill
+checks. To exercise the upgrade test, run `FOUNDRY_PROFILE=wtari-fork forge test --fork-url <Base Sepolia RPC URL>`.
+The test uses the fork selected by Foundry, executes upgrades and transactions only on that local fork, and skips
+when the selected chain is not Base Sepolia.
 
 ### Bridge events (`TokensUnwrapped`)
 
@@ -85,8 +118,9 @@ wXTMBridge and wTARIBridge emit `TokensUnwrapped(address from, string targetTari
 once per `bridgeToTari` or `bridgeToTariWithAuthorization`, after burning `amount`. Consumers must:
 
 - Expect no indexed fields: filter on the bridge address and the event topic, and decode every field from the data.
-- Deduplicate on (chain id, bridge address, transaction hash, log index). `nonce` is a per-bridge counter that restarts
-  at 0 when a bridge is redeployed, so it is not unique on its own.
+- Identify logical burns by (chain id, bridge address, nonce) and check raw logs separately by (chain id,
+  transaction hash, log index). `nonce` is continuous through upgrades and restarts at 0 on a new bridge, so it is not
+  unique on its own. These are the backend's required identities; this repository does not verify its processing.
 - Accept only logs emitted by the known bridge proxy of that chain (the package's `deployments.json`): any contract can
   emit an event with the same signature.
 - Know that tokens sent to a bridge with a plain `transfer`, or burned with `wXTM.burn` or `wTARI.burn`, emit no

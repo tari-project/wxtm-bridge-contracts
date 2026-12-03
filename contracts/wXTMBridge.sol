@@ -30,7 +30,7 @@ contract wXTMBridge is AccessControlUpgradeable, PausableUpgradeable {
     /// @dev Base58 Tari address lengths, as accepted by TariAddress::from_base58
     /// (tari base_layer/common_types/src/tari_address/mod.rs): a single address (35 bytes) encodes to 45-48
     /// characters, a dual address (67 bytes plus a payment id of up to 256 bytes) to 89-443. Unlike the wTARI
-    /// bridge (Ootle targets, any 1-128 bytes), the target here is always a Tari L1 address.
+    /// bridge (Ootle bech32 targets with a network-specific HRP), the target here is always a Tari L1 address.
     uint256 private constant MIN_TARGET_TARI_ADDRESS_LENGTH = 45;
     uint256 private constant MAX_TARGET_TARI_ADDRESS_LENGTH = 443;
 

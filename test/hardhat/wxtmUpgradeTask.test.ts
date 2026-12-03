@@ -7,6 +7,7 @@ import { HardhatRuntimeEnvironment } from 'hardhat/types'
 import { INITIALIZABLE_SLOT, SETUP_VERSION, upgradeCalldata, upgradeCalldataAction } from '../../tasks/wxtm'
 import { implementationOptions } from '../../utils/admin'
 
+import { legacyWtariArtifact } from './legacyWtari'
 import { makeSafeProxy } from './safeMock'
 
 const refusal = (promise: Promise<unknown>) =>
@@ -89,7 +90,7 @@ describe('upgrade-calldata:wxtm', function () {
 
         it('refuses before deploying when a record of the proxy is missing', async function () {
             await deployments.deploy('wXTMBridge', {
-                contract: 'wTARIBridge',
+                contract: legacyWtariArtifact('wTARIBridge'),
                 from,
                 proxy: { proxyContract: 'OpenZeppelinTransparentProxy', owner: admin.address },
             })
@@ -104,9 +105,13 @@ describe('upgrade-calldata:wxtm', function () {
 
         it('refuses an implementation whose storage layout drops a recorded variable', async function () {
             await deployments.deploy('wXTMBridge', {
-                contract: 'wTARIBridge',
+                contract: legacyWtariArtifact('wTARIBridge'),
                 from,
                 proxy: { proxyContract: 'OpenZeppelinTransparentProxy', owner: admin.address },
+            })
+            await deployments.save('wXTMBridge_Implementation', {
+                ...(await deployments.get('wXTMBridge_Implementation')),
+                storageLayout: undefined,
             })
             expect(await refusal(run('wXTMBridge', {}))).to.match(/has no storageLayout to check against/)
             const { storage } = (await deployments.getExtendedArtifact('wXTMBridge')).storageLayout
@@ -120,9 +125,9 @@ describe('upgrade-calldata:wxtm', function () {
         })
 
         it('wXTMBridge: refusals, upgradeAndCall, --check records it, a set-up proxy is refused', async function () {
-            // wTARIBridge stands in for the old implementation.
+            // Recorded pre-SEC-18 wTARIBridge stands in for the old implementation.
             await deployments.deploy('wXTMBridge', {
-                contract: 'wTARIBridge',
+                contract: legacyWtariArtifact('wTARIBridge'),
                 from,
                 proxy: { proxyContract: 'OpenZeppelinTransparentProxy', owner: admin.address },
             })
@@ -191,7 +196,7 @@ describe('upgrade-calldata:wxtm', function () {
             // wTARIController, initialized with the admin, stands in for the old controller.
             const proxy = (
                 await deployments.deploy('wXTMController', {
-                    contract: 'wTARIController',
+                    contract: legacyWtariArtifact('wTARIController'),
                     from,
                     proxy: {
                         proxyContract: 'OpenZeppelinTransparentProxy',
