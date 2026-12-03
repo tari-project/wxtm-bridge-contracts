@@ -6,13 +6,13 @@ Built and published by `.github/workflows/npm-publish.yml` (renamed from `publis
 
 ### Breaking changes
 
-- **Base Sepolia (84532) no longer has `wXTMBridge`.** 0.2.0 and 0.2.1 shipped `0x52610316B50238d0f6259691762179A3d8E87908`, a retired testnet bridge with no deployment record.
-- **`WxtmChain` no longer includes 84532.** It is now `1 | 11155111`. `getDeployments(84532)` has its own overload (`WxtmChainWithoutBridge`), which returns `wXTMBridge?: undefined`. Code that reads `getDeployments(84532).wXTMBridge` as an address no longer compiles.
-- **A union chain id gets `Partial<Deployments>`.** A caller passing a union such as `1 | 84532` to `getDeployments` matches neither specific overload, so it gets `Partial<Deployments>`: `wXTM`, `wXTMBridge` and `wXTMController` become optional.
-- **`DefaultProxyAdmin` changed on all three chains.** 0.2.0 and 0.2.1 shipped LayerZero's `DefaultProxyAdmin` instead of ours:
+- **Base Sepolia (84532) has no wXTM entries any more, only wTARI.** Removed: `wXTM`, `wXTMController`, their proxies and implementations, and `DefaultProxyAdmin`. 0.2.0 and 0.2.1 also shipped `wXTMBridge` `0x52610316B50238d0f6259691762179A3d8E87908`, a retired testnet bridge with no deployment record. The bridge doesn't use the Base Sepolia wXTM stack, and its admin keys are not ours (SEC-49).
+- **`WxtmChain` no longer includes 84532.** It is now `1 | 11155111`. `getDeployments(84532)` returns `Partial<Deployments>`, with `wXTM`, `wXTMBridge` and `wXTMController` undefined. Code that reads any of them as an address for 84532 no longer compiles.
+- **A union chain id gets `Partial<Deployments>`.** A caller passing a union such as `1 | 84532` to `getDeployments` does not match the `WxtmChain` overload, so it gets `Partial<Deployments>`: `wXTM`, `wXTMBridge` and `wXTMController` become optional.
+- **`DefaultProxyAdmin` changed on Ethereum and Sepolia, and is removed on Base Sepolia.** 0.2.0 and 0.2.1 shipped LayerZero's `DefaultProxyAdmin` instead of ours:
   - mainnet: `0x67d3d893ce36D9628B82Be2860Cd5c021227B3bE` (was `0x87D8Ee0bAe7d352bc05C90B2d3fA3467D6c2357b`);
   - Sepolia: `0x9955F709e17c7476904CaF3229061db938CE71Bf` (was `0xe4BA40cF8A8B9d0FefC76Dc594A58AEDa574Cb45`);
-  - Base Sepolia: `0x4659Ec87b852C7BcAA2C2988f81e1c20edADab65` (was `0xa78A78a13074eD93aD447a26Ec57121f29E8feC2`).
+  - Base Sepolia: removed (was `0xa78A78a13074eD93aD447a26Ec57121f29E8feC2`); the Base Sepolia wTARI contracts use `wTARIProxyAdmin`.
 - **The 209 LayerZero keys are removed from `deployments.json`.** These were endpoints, libraries, executors and their proxy admins.
 - **The `.ts` sources and `tsconfig.json` are no longer shipped.** The package contains only the compiled `.js` and `.d.ts` files, `deployments.json`, the README and this changelog.
 
