@@ -6,7 +6,7 @@ import { wTARIBridge } from "../../contracts/wTARIBridge.sol";
 import { wTARIController } from "../../contracts/wTARIController.sol";
 import { SafeMock } from "../mocks/SafeMock.sol";
 
-import { EIP3009 } from "../../contracts/extensions/EIP3009.sol";
+import { EIP3009V2 } from "../../contracts/extensions/EIP3009V2.sol";
 import { TestHelperOz5 } from "@layerzerolabs/test-devtools-evm-foundry/contracts/TestHelperOz5.sol";
 import { IAccessControl } from "@openzeppelin/contracts/access/IAccessControl.sol";
 import { Initializable } from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
@@ -213,7 +213,7 @@ contract wTARITest is TestHelperOz5 {
         (uint8 v, bytes32 r, bytes32 s) = _signReceive(1000 ether, validBefore, keccak256("a"));
         vm.warp(validBefore);
         vm.prank(user);
-        vm.expectRevert(EIP3009.EIP3009_AuthorizationExpired.selector);
+        vm.expectRevert(EIP3009V2.EIP3009_AuthorizationExpired.selector);
         bridge.bridgeToTariWithAuthorization(OOTLE_ADDRESS, 1000 ether, 0, validBefore, keccak256("a"), v, r, s);
 
         // One second earlier the same kind of authorization is still valid.

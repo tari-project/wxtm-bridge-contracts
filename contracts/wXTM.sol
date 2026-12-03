@@ -14,12 +14,12 @@ contract wXTM is OFTUpgradeable, EIP3009, AccessControlUpgradeable {
         _disableInitializers();
     }
 
-    function initialize(
+    function initializeV1(
         string memory _name,
         string memory _symbol,
         string memory _version,
         address _delegate
-    ) external initializer {
+    ) external reinitializer(2) {
         __Ownable_init(_delegate);
         __OFT_init(_name, _symbol, _delegate);
         __EIP712_init(_symbol, _version);

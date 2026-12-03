@@ -51,11 +51,9 @@ async function expectRejection(promise: Promise<unknown>, message: string) {
 
 describe('wTARI clones', function () {
     // wTARIController and wTARIBridge are no longer clones: the wXTM ones have pause and a base58 Tari address
-    // check that the wTARI ones do not (wTARI targets Ootle addresses); wTARITest.t.sol covers them.
-    const pairs = [
-        ['wXTM.sol', 'wTARI.sol'],
-        ['interfaces/IwXTM.sol', 'interfaces/IwTARI.sol'],
-    ]
+    // check that the wTARI ones do not (wTARI targets Ootle addresses); wTARITest.t.sol covers them. wXTM.sol is the
+    // deployed mainnet source, which wTARI does not follow.
+    const pairs = [['interfaces/IwXTM.sol', 'interfaces/IwTARI.sol']]
 
     for (const [source, clone] of pairs) {
         it(`${clone} differs from ${source} by names only`, function () {

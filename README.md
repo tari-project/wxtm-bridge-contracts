@@ -19,10 +19,32 @@ href="https://docs.layerzero.network/v2/developers/evm/technical-reference/dvn-a
 
 <p align="left">
 
+- [wXTM and wTARI: notes for integrators and operators](#wxtm-and-wtari-notes-for-integrators-and-operators)
 - [So What is an Omnichain Fungible Token?](#so-what-is-an-omnichain-fungible-token)
 - [Available Helpers in this Repo](#layerzero-hardhat-helper-tasks)
 
 </p>
+
+## wXTM and wTARI: notes for integrators and operators
+
+### Sources, storage and upgrades
+
+- `contracts/wXTM.sol` and `contracts/extensions/EIP3009.sol` are byte for byte the sources of the wXTM implementation
+  on Ethereum mainnet (`deployments/mainnet/wXTM_Implementation.json`): compiling the recorded
+  `deployments/mainnet/solcInputs/<solcInputHash>.json` reproduces its bytecode, metadata hash included, and
+  `test/hardhat/wXTM.test.ts` fails if either file drifts from it. Do not edit them: a wXTM change is an upgrade. The
+  repo builds them against its own OpenZeppelin and LayerZero package versions, so local wXTM artifacts differ from
+  the deployed bytecode; only the recorded solc input reproduces it. Sepolia and Base Sepolia wXTM run an older test
+  build (`initializeV7`).
+- wTARI has its own EIP-3009 extension (`contracts/extensions/EIP3009V2.sol`) and is no longer a renamed wXTM.
+- `test/hardhat/storageLayout.test.ts` checks the current wXTM, wXTMBridge, wXTMController and wTARI sources against
+  the storage layout of every recorded `<name>_Implementation.json`, and `upgrade-calldata:wxtm` refuses an
+  implementation whose layout cannot upgrade the recorded one. `_authorizationStates` in both EIP-3009 extensions is
+  plain storage in slot 0 with no gap: never add plain state variables to a base contract or reorder the inheritance.
+- wXTM's `initializeV1` (`reinitializer(2)`) runs every parent initializer. An upgrade initializer must instead be a
+  new `reinitializer(n)`, with `n` above the proxy's current version, that sets only the state the upgrade adds: it
+  must not re-run `__OFT_init`, `__EIP712_init`, `__Ownable_init` or `__AccessControl_init`, or grant roles again. Run
+  it in the same `upgradeAndCall` as the upgrade.
 
 ## So what is an Omnichain Fungible Token?
 

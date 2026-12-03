@@ -24,7 +24,7 @@ const deploy: DeployFunction = async (hre) => {
     console.log(`Deployer: ${deployer}`)
     console.log(`Admin: ${admin}`)
 
-    // wXTM is never upgraded or changed from this repo: its source no longer matches the deployed implementation.
+    // wXTM is never upgraded from this repo (contracts/wXTM.sol is the mainnet implementation's source, see README).
     const existing = await deployments.getOrNull(contractName)
     if (existing) {
         console.log(`wXTM already deployed at ${existing.address}; not touched`)
@@ -68,7 +68,7 @@ const deploy: DeployFunction = async (hre) => {
             owner: admin,
             execute: {
                 init: {
-                    methodName: 'initialize',
+                    methodName: 'initializeV1',
                     args: ['WrappedXTM', 'wXTM', '1', admin],
                 },
             },

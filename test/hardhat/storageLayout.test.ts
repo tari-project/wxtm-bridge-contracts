@@ -9,7 +9,7 @@ import { artifacts } from 'hardhat'
 describe('storage layout against deployed implementations', function () {
     const deploymentsDir = path.join(__dirname, '../../deployments')
 
-    for (const name of ['wXTMBridge', 'wXTMController']) {
+    for (const name of ['wXTM', 'wXTMBridge', 'wXTMController', 'wTARI']) {
         for (const network of fs.readdirSync(deploymentsDir)) {
             const file = path.join(deploymentsDir, network, `${name}_Implementation.json`)
             if (!fs.existsSync(file)) continue
