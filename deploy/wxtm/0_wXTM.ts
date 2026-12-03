@@ -75,6 +75,11 @@ const deploy: DeployFunction = async (hre) => {
         },
     })
 
+    // initializeV1 runs in the proxy constructor; never go on with a proxy that is not initialised to the admin.
+    if (!(await deployments.read(contractName, 'hasRole', ethers.constants.HashZero, admin))) {
+        throw new Error(`${contractName} proxy ${proxy.address} is not initialised: ${admin} lacks DEFAULT_ADMIN_ROLE`)
+    }
+
     console.log(
         `wXTM proxy contract deployed to network: ${hre.network.name}, address: ${proxy.address}, implementation: ${proxy.implementation}`
     )
