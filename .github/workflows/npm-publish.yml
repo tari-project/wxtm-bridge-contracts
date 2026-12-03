@@ -14,7 +14,6 @@ permissions: {}
 
 env:
   NODE_VERSION: "24.x"
-  DEPLOYER: "0000000000000000000000000000000000000000000000000000000000000000"
 
 jobs:
   # Installs, compiles and packs without any publish credentials: no id-token, no npm token, read-only contents.
