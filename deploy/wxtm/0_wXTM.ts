@@ -26,16 +26,26 @@ const deploy: DeployFunction = async (hre) => {
 
     // initializeV1 runs in the proxy constructor; never go on with a proxy that is not initialised to the admin, also
     // on a rerun after a failed deploy (hardhat-deploy has saved the record by then).
-    const assertInitialised = async (address: string) => {
-        if (!(await hasRole(hre, address, ethers.constants.HashZero, admin))) {
-            throw new Error(`${contractName} proxy ${address} is not initialised: ${admin} lacks DEFAULT_ADMIN_ROLE`)
+    const assertInitialised = async (address: string, initialAdmin: string) => {
+        if (!(await hasRole(hre, address, ethers.constants.HashZero, initialAdmin))) {
+            throw new Error(
+                `${contractName} proxy ${address}: admin ${initialAdmin} lacks DEFAULT_ADMIN_ROLE (not initialised to the admin)`
+            )
         }
     }
 
     // wXTM is never upgraded from this repo (contracts/wXTM.sol is the mainnet implementation's source, see README).
     const existing = await deployments.getOrNull(contractName)
     if (existing) {
-        await assertInitialised(existing.address)
+        // Only this repo's build is checked, against the admin it was initialised with; the testnet records are older
+        // test builds (initializeV7) whose admin or implementation has since changed.
+        // hardhat-deploy records `execute` but its Deployment type leaves it out.
+        const { execute } = existing as { execute?: { methodName: string; args: string[] } }
+        if (execute?.methodName === 'initializeV1') {
+            await assertInitialised(existing.address, execute.args[3])
+        } else {
+            console.log(`wXTM ${existing.address} is not this repo's build (${execute?.methodName}); not checked`)
+        }
         console.log(`wXTM already deployed at ${existing.address}; not touched`)
         return
     }
@@ -84,7 +94,7 @@ const deploy: DeployFunction = async (hre) => {
         },
     })
 
-    await assertInitialised(proxy.address)
+    await assertInitialised(proxy.address, admin)
 
     console.log(
         `wXTM proxy contract deployed to network: ${hre.network.name}, address: ${proxy.address}, implementation: ${proxy.implementation}`

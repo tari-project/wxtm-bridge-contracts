@@ -17,8 +17,8 @@ describe('deploy/wxtm scripts', function () {
         const [deployer, admin, newAdmin] = await hre.ethers.getSigners()
         const from = deployer.address
         const guardian = await makeSafeProxy(['0x7777777777777777777777777777777777777777'])
-        // A proxy initialised with the admin as DEFAULT_ADMIN_ROLE stands in for wXTM (recorded, so 0_wXTM only checks
-        // that role).
+        // A proxy initialised with the admin as DEFAULT_ADMIN_ROLE stands in for wXTM (recorded as this repo's build, so
+        // 0_wXTM only checks that role for the recorded admin, also after the rotation).
         const wxtm = (
             await deployments.deploy('wXTMStandIn', {
                 contract: 'wTARIController',
@@ -30,7 +30,11 @@ describe('deploy/wxtm scripts', function () {
                 },
             })
         ).address
-        await deployments.save('wXTM', { address: wxtm, abi: [] })
+        await deployments.save('wXTM', {
+            address: wxtm,
+            abi: [],
+            execute: { methodName: 'initializeV1', args: ['WrappedXTM', 'wXTM', '1', admin.address] },
+        })
 
         const runAll = async (configuredAdmin: string) => {
             const scriptHre = Object.assign(Object.create(hre), {
@@ -72,7 +76,7 @@ describe('deploy/wxtm scripts', function () {
                 'transferOwnership',
                 newAdmin.address
             )
-            for (const name of ['wXTMStandIn', 'wXTMController', 'wXTMBridge']) {
+            for (const name of ['wXTMController', 'wXTMBridge']) {
                 const adminRole = ethers.constants.HashZero
                 await deployments.execute(name, { from: admin.address }, 'grantRole', adminRole, newAdmin.address)
             }
@@ -85,18 +89,30 @@ describe('deploy/wxtm scripts', function () {
         }
     })
 
-    it('0_wXTM refuses a recorded wXTM whose admin lacks DEFAULT_ADMIN_ROLE', async function () {
+    it('0_wXTM refuses its own recorded build whose admin lacks DEFAULT_ADMIN_ROLE, not an older build', async function () {
         await deployments.fixture(['none'])
         const [deployer, admin] = await hre.ethers.getSigners()
         // As after a deploy whose proxy was not initialised: the record exists, the role does not.
         const wxtm = (await deployments.deploy('wXTMStandIn', { contract: 'wTARIBridge', from: deployer.address }))
             .address
-        await deployments.save('wXTM', { address: wxtm, abi: [] })
+        const record = (methodName: string) =>
+            deployments.save('wXTM', {
+                address: wxtm,
+                abi: [],
+                execute: { methodName, args: ['WrappedXTM', 'wXTM', '1', admin.address] },
+            })
         const scriptHre = Object.assign(Object.create(hre), {
             getNamedAccounts: async () => ({ deployer: deployer.address, admin: admin.address }),
         }) as HardhatRuntimeEnvironment
         let error: Error | undefined
+        await record('initializeV1')
         await deployWxtm(scriptHre).catch((e: Error) => (error = e))
-        expect(error?.message).to.match(/wXTM proxy 0x[0-9a-fA-F]{40} is not initialised: .* lacks DEFAULT_ADMIN_ROLE/)
+        expect(error?.message).to.match(
+            /wXTM proxy 0x[0-9a-fA-F]{40}: admin 0x[0-9a-fA-F]{40} lacks DEFAULT_ADMIN_ROLE \(not initialised to the admin\)/
+        )
+
+        // An older test build (the testnet records) is not this repo's: it is left alone, not refused.
+        await record('initializeV7')
+        await deployWxtm(scriptHre)
     })
 })
