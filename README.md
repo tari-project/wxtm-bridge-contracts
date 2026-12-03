@@ -97,6 +97,14 @@ fails if wTARI ever emitted `PeerSet`.
   is committed. Wiring any pathway (`npx hardhat lz:oapp:wire --oapp-config layerzero.config.ts`) needs a reviewed
   change to that file and an owner decision, because it creates the second mint authority above.
 
+### Toolchain and deploy environment
+
+`npm audit --omit=dev` is clean, but `npm audit` lists advisories in the dev and build tooling: mostly web3 1.x and
+its dependencies, which `@layerzerolabs/toolbox-hardhat` pulls in through `@safe-global/protocol-kit` 1.x, and older
+hardhat plugins. None of it ships in the contracts or the published package, but it runs with the deployer's
+credentials. Run deploys, upgrades, `deploy:wtari` and `check:wtari` only from a clean, dedicated environment: a fresh
+checkout of the reviewed commit, `npm ci` from the committed lockfile, and nothing else installed or running.
+
 ## So what is an Omnichain Fungible Token?
 
 The Omnichain Fungible Token (OFT) Standard is an ERC20 token that can be transferred across multiple blockchains without asset wrapping or middlechains.
