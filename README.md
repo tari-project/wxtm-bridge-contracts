@@ -69,6 +69,16 @@ are checked with OpenZeppelin `SignatureChecker`, so the signer may be an EOA or
 functions keep their `(v, r, s)` arguments, so the signature is always the packed 65-byte `r, s, v`: contract wallets
 whose signatures are not 65 bytes (for example a Safe with a threshold above 1) still cannot authorize.
 
+Integrators, our frontend included, must sign wTARI authorizations with `validAfter = 0` or `now` minus a margin (for
+example 60 seconds): `validAfter = now` from the signer's clock reverts with `EIP3009_AuthorizationNotYetValid` when the
+block has that same timestamp or the clock runs fast.
+
+**Release block:** the live Base Sepolia wTARI (`deployments/base-sepolia-testnet`) still runs the previous build:
+EIP-712 domain name `wTARI`, `validAfter` inclusive, EOA signatures only. Its recorded addresses are no longer the
+CREATE2 addresses of the current source, so `verify:wtari-package` (run by the publish workflow) and
+`check:wtari --chain 84532` fail. No package can be released, wXTM-only releases included, until the owner redeploys
+wTARI on Base Sepolia and runs `export-deployments`.
+
 ### Bridge events (`TokensUnwrapped`)
 
 wXTMBridge and wTARIBridge emit `TokensUnwrapped(address from, string targetTariAddress, uint256 amount, uint256 nonce)`
