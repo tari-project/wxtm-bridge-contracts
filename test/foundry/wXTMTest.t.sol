@@ -72,7 +72,7 @@ contract wXTMTest is TestHelperOz5 {
             _deployContractAndProxy(
                 type(wXTM).creationCode,
                 abi.encode(address(endpoints[aEid])),
-                abi.encodeWithSelector(wXTM.initialize.selector, "aOFT", "aOFT", "1", address(this))
+                abi.encodeWithSelector(wXTM.initializeV1.selector, "aOFT", "aOFT", "1", address(this))
             )
         );
 
@@ -80,7 +80,7 @@ contract wXTMTest is TestHelperOz5 {
             _deployContractAndProxy(
                 type(wXTM).creationCode,
                 abi.encode(address(endpoints[bEid])),
-                abi.encodeWithSelector(wXTM.initialize.selector, "bOFT", "bOFT", "1", address(this))
+                abi.encodeWithSelector(wXTM.initializeV1.selector, "bOFT", "bOFT", "1", address(this))
             )
         );
 
@@ -254,7 +254,7 @@ contract wXTMTest is TestHelperOz5 {
             _deployContractAndProxy(
                 type(wXTM).creationCode,
                 abi.encode(address(endpoints[aEid])),
-                abi.encodeWithSelector(wXTM.initialize.selector, "wxtm", "wxtm", "1", address(this))
+                abi.encodeWithSelector(wXTM.initializeV1.selector, "wxtm", "wxtm", "1", address(this))
             )
         );
 
@@ -262,15 +262,15 @@ contract wXTMTest is TestHelperOz5 {
         address implementationAddress = address(uint160(uint256(implementationRaw)));
 
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        aOFT.initialize("wxtm", "wxtm", "1", address(this));
+        aOFT.initializeV1("wxtm", "wxtm", "1", address(this));
 
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        bOFT.initialize("wxtm", "wxtm", "1", address(this));
+        bOFT.initializeV1("wxtm", "wxtm", "1", address(this));
 
         wXTM wxtmImplementation = wXTM(implementationAddress);
 
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        wxtmImplementation.initialize("wxtm", "wxtm", "1", address(this));
+        wxtmImplementation.initializeV1("wxtm", "wxtm", "1", address(this));
 
         EndpointV2Mock endpoint = EndpointV2Mock(address(wxtm.endpoint()));
         assertEq(endpoint.delegates(address(wxtm)), address(this));

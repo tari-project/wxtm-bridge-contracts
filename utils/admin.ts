@@ -72,7 +72,7 @@ export async function slotAddress(hre: Pick<HardhatRuntimeEnvironment, 'ethers'>
     return ethers.utils.getAddress(ethers.utils.hexDataSlice(await hre.ethers.provider.getStorageAt(address, slot), 12))
 }
 
-async function hasRole(
+export async function hasRole(
     hre: Pick<HardhatRuntimeEnvironment, 'ethers'>,
     contract: string,
     role: string,

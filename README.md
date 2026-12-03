@@ -19,10 +19,101 @@ href="https://docs.layerzero.network/v2/developers/evm/technical-reference/dvn-a
 
 <p align="left">
 
+- [wXTM and wTARI: notes for integrators and operators](#wxtm-and-wtari-notes-for-integrators-and-operators)
 - [So What is an Omnichain Fungible Token?](#so-what-is-an-omnichain-fungible-token)
 - [Available Helpers in this Repo](#layerzero-hardhat-helper-tasks)
 
 </p>
+
+## wXTM and wTARI: notes for integrators and operators
+
+### Sources, storage and upgrades
+
+- `contracts/wXTM.sol` and `contracts/extensions/EIP3009.sol` are byte for byte the sources of the wXTM implementation
+  on Ethereum mainnet (`deployments/mainnet/wXTM_Implementation.json`): compiling the recorded
+  `deployments/mainnet/solcInputs/<solcInputHash>.json` reproduces its bytecode, metadata hash included, and
+  `test/hardhat/wXTM.test.ts` fails if either file drifts from it. Do not edit them: a wXTM change is an upgrade. The
+  repo builds them against its own OpenZeppelin and LayerZero package versions, so local wXTM artifacts differ from
+  the deployed bytecode; only the recorded solc input reproduces it. Sepolia and Base Sepolia wXTM run an older test
+  build (`initializeV7`).
+- wTARI has its own EIP-3009 extension (`contracts/extensions/EIP3009V2.sol`) and is no longer a renamed wXTM.
+- `test/hardhat/storageLayout.test.ts` checks the current wXTM, wXTMBridge, wXTMController and wTARI sources against
+  the storage layout of every recorded `<name>_Implementation.json`, and `upgrade-calldata:wxtm` refuses an
+  implementation whose layout cannot upgrade the recorded one. `_authorizationStates` in both EIP-3009 extensions is
+  plain storage in slot 0 with no gap: never add plain state variables to a base contract or reorder the inheritance.
+- wXTM's `initializeV1` (`reinitializer(2)`) runs every parent initializer. An upgrade initializer must instead be a
+  new `reinitializer(n)`, with `n` above the proxy's current version, that sets only the state the upgrade adds: it
+  must not re-run `__OFT_init`, `__EIP712_init`, `__Ownable_init` or `__AccessControl_init`, or grant roles again. Run
+  it in the same `upgradeAndCall` as the upgrade.
+
+### EIP-3009 authorizations
+
+`transferWithAuthorization`, `receiveWithAuthorization` (used by `bridgeToTariWithAuthorization`) and
+`cancelAuthorization` differ between the two tokens. Build the EIP-712 domain from `eip712Domain()`, never from
+`name()` or `symbol()`.
+
+wXTM deviates from EIP-3009 (`contracts/extensions/EIP3009.sol`, `contracts/interfaces/IwXTM.sol`). Fixing it needs a
+wXTM upgrade, which is not planned:
+
+- Both validity bounds are inclusive: an authorization is accepted while
+  `validAfter <= block.timestamp <= validBefore`, so it still works in a block whose timestamp equals `validBefore`.
+  EIP-3009 requires `validAfter < block.timestamp < validBefore`.
+- Only EOA signatures are accepted (ECDSA recovery). Contract wallets (ERC-1271) cannot authorize.
+- The EIP-712 domain name is the symbol `wXTM`, not the token name.
+
+Queued for the next wXTM upgrade: the strict comparison `validAfter < block.timestamp < validBefore`.
+
+wTARI (`contracts/extensions/EIP3009V2.sol`) follows EIP-3009: an authorization is valid only while
+`validAfter < block.timestamp < validBefore`, the EIP-712 domain name is the token name `WrappedTARI`, and signatures
+are checked with OpenZeppelin `SignatureChecker`, so the signer may be an EOA or an ERC-1271 contract wallet. The
+functions keep their `(v, r, s)` arguments, so the signature is always the packed 65-byte `r, s, v`: contract wallets
+whose signatures are not 65 bytes (for example a Safe with a threshold above 1) still cannot authorize.
+
+Integrators, our frontend included, must sign wTARI authorizations with `validAfter = 0` or `now` minus a margin (for
+example 60 seconds): `validAfter = now` from the signer's clock reverts with `EIP3009_AuthorizationNotYetValid` when the
+block has that same timestamp or the clock runs fast.
+
+**Release block:** the live Base Sepolia wTARI (`deployments/base-sepolia-testnet`) still runs the previous build:
+EIP-712 domain name `wTARI`, `validAfter` inclusive, EOA signatures only. Its recorded addresses are no longer the
+CREATE2 addresses of the current source, so `verify:wtari-package` (run by the publish workflow) and
+`check:wtari --chain 84532` fail. No package can be released, wXTM-only releases included, until the owner redeploys
+wTARI on Base Sepolia and runs `export-deployments`.
+
+### Bridge events (`TokensUnwrapped`)
+
+wXTMBridge and wTARIBridge emit `TokensUnwrapped(address from, string targetTariAddress, uint256 amount, uint256 nonce)`
+once per `bridgeToTari` or `bridgeToTariWithAuthorization`, after burning `amount`. Consumers must:
+
+- Expect no indexed fields: filter on the bridge address and the event topic, and decode every field from the data.
+- Deduplicate on (chain id, bridge address, transaction hash, log index). `nonce` is a per-bridge counter that restarts
+  at 0 when a bridge is redeployed, so it is not unique on its own.
+- Accept only logs emitted by the known bridge proxy of that chain (the package's `deployments.json`): any contract can
+  emit an event with the same signature.
+- Know that tokens sent to a bridge with a plain `transfer`, or burned with `wXTM.burn` or `wTARI.burn`, emit no
+  `TokensUnwrapped` and are lost: nothing releases them on Tari.
+
+### Cross-chain (LayerZero) is disabled
+
+wXTM and wTARI are LayerZero OFTs, but cross-chain transfers are disabled: no peer is set on mainnet, and `check:wtari`
+fails if wTARI ever emitted `PeerSet`.
+
+- `setPeer` (by the token owner; for wTARI the proxy-admin Safe, which is also its LayerZero delegate) would make the
+  peer a second mint authority outside wXTMController and wTARIController: a message from a peer mints without the
+  controller's roles, limits or pause.
+- The SEC-01 watcher alerts on wXTM `PeerSet`; the wTARI watcher (SEC-57) does the same for wTARI. `check:wtari` only
+  checks at deploy time.
+- `layerzero.config.ts` lists only the testnet wXTM pathway (Sepolia and Base Sepolia), with two required DVNs
+  (LayerZero Labs and Horizen) and no `lzReceive` gas: wiring refuses until a profiled gas value for each destination
+  is committed. Wiring any pathway (`npx hardhat lz:oapp:wire --oapp-config layerzero.config.ts`) needs a reviewed
+  change to that file and an owner decision, because it creates the second mint authority above.
+
+### Toolchain and deploy environment
+
+`npm audit --omit=dev` is clean, but `npm audit` lists advisories in the dev and build tooling: mostly web3 1.x and
+its dependencies, which `@layerzerolabs/toolbox-hardhat` pulls in through `@safe-global/protocol-kit` 1.x, and older
+hardhat plugins. None of it ships in the contracts or the published package, but it runs with the deployer's
+credentials. Run deploys, upgrades, `deploy:wtari` and `check:wtari` only from a clean, dedicated environment: a fresh
+checkout of the reviewed commit, `npm ci` from the committed lockfile, and nothing else installed or running.
 
 ## So what is an Omnichain Fungible Token?
 

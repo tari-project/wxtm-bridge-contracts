@@ -5,12 +5,9 @@ import { OAppEnforcedOption } from '@layerzerolabs/toolbox-hardhat'
 
 import type { OmniPointHardhat } from '@layerzerolabs/toolbox-hardhat'
 
-/** @dev More Contracts Needed To Setup LZ Config */
-const mainnetContract: OmniPointHardhat = {
-    eid: EndpointId.ETHEREUM_MAINNET,
-    contractName: 'wXTM',
-}
-
+// Cross-chain is disabled: no token has a peer on mainnet, and a peer is a second mint authority outside the
+// controller (README, "Cross-chain (LayerZero) is disabled"). Only the testnet wXTM pathway is listed; wiring it, or
+// adding any pathway, needs a reviewed change to this file.
 const sepoliaContract: OmniPointHardhat = {
     eid: EndpointId.SEPOLIA_V2_TESTNET,
     contractName: 'wXTM',
@@ -21,84 +18,36 @@ const baseSepoliaContract: OmniPointHardhat = {
     contractName: 'wXTM',
 }
 
-const optimismContract: OmniPointHardhat = {
-    eid: EndpointId.OPTSEP_V2_TESTNET,
-    contractName: 'wXTM',
+// Gas for OFT._lzReceive on each destination chain. No default: profile it on that chain (`npm run gas:lzReceive`,
+// README "Estimating lzReceive and lzCompose Gas Usage"), add a margin and commit the value for review.
+const LZ_RECEIVE_GAS: Partial<Record<EndpointId, number>> = {}
+
+function enforcedOptions(destination: OmniPointHardhat): OAppEnforcedOption[] {
+    const gas = LZ_RECEIVE_GAS[destination.eid]
+    if (!gas) {
+        throw new Error(`layerzero.config.ts: set the profiled LZ_RECEIVE_GAS for eid ${destination.eid} before wiring`)
+    }
+    return [{ msgType: 1, optionType: ExecutorOptionType.LZ_RECEIVE, gas, value: 0 }]
 }
 
-const avalancheContract: OmniPointHardhat = {
-    eid: EndpointId.AVALANCHE_V2_TESTNET,
-    contractName: 'wXTM',
-}
-
-const arbitrumContract: OmniPointHardhat = {
-    eid: EndpointId.ARBSEP_V2_TESTNET,
-    contractName: 'wXTM',
-}
-
-// To connect all the above chains to each other, we need the following pathways:
-// Optimism <-> Avalanche
-// Optimism <-> Arbitrum
-// Avalanche <-> Arbitrum
-
-/** @dev Gas to be adjusted based on contract size and both executed messages costs */
-// For this example's simplicity, we will use the same enforced options values for sending to all chains
-// For production, you should ensure `gas` is set to the correct value through profiling the gas usage of calling OFT._lzReceive(...) on the destination chain
-// To learn more, read https://docs.layerzero.network/v2/concepts/applications/oapp-standard#execution-options-and-enforced-settings
-const EVM_ENFORCED_OPTIONS: OAppEnforcedOption[] = [
-    {
-        msgType: 1,
-        optionType: ExecutorOptionType.LZ_RECEIVE,
-        gas: 100000,
-        value: 0,
-    },
-]
-
-/** @dev Default confirmations settings: https://layerzeroscan.com/tools/defaults */
-// With the config generator, pathways declared are automatically bidirectional
-// i.e. if you declare A,B there's no need to declare B,A
-const pathways: TwoWayConfig[] = [
-    [
-        sepoliaContract, // Chain A contract
-        baseSepoliaContract, // Chain B contract
-        [['LayerZero Labs'], []], // [ requiredDVN[], [ optionalDVN[], threshold ] ]
-        [15, 10], // [A to B confirmations, B to A confirmations]
-        [EVM_ENFORCED_OPTIONS, EVM_ENFORCED_OPTIONS], // Chain B enforcedOptions, Chain A enforcedOptions
-    ],
-    [
-        optimismContract, // Chain A contract
-        avalancheContract, // Chain B contract
-        [['LayerZero Labs'], []], // [ requiredDVN[], [ optionalDVN[], threshold ] ]
-        [20, 12], // [A to B confirmations, B to A confirmations]
-        [EVM_ENFORCED_OPTIONS, EVM_ENFORCED_OPTIONS], // Chain B enforcedOptions, Chain A enforcedOptions
-    ],
-    [
-        optimismContract, // Chain A contract
-        arbitrumContract, // Chain C contract
-        [['LayerZero Labs'], []], // [ requiredDVN[], [ optionalDVN[], threshold ] ]
-        [20, 20], // [A to B confirmations, B to A confirmations]
-        [EVM_ENFORCED_OPTIONS, EVM_ENFORCED_OPTIONS], // Chain C enforcedOptions, Chain A enforcedOptions
-    ],
-    [
-        avalancheContract, // Chain B contract
-        arbitrumContract, // Chain C contract
-        [['LayerZero Labs'], []], // [ requiredDVN[], [ optionalDVN[], threshold ] ]
-        [12, 20], // [A to B confirmations, B to A confirmations]
-        [EVM_ENFORCED_OPTIONS, EVM_ENFORCED_OPTIONS], // Chain C enforcedOptions, Chain B enforcedOptions
-    ],
-]
+// Two required DVNs from different operators, so one compromised verifier cannot forge a mint. Both are available on
+// Ethereum, Base, Sepolia and Base Sepolia (LayerZero metadata).
+const REQUIRED_DVNS = ['LayerZero Labs', 'Horizen']
 
 export default async function () {
-    // Generate the connections config based on the pathways
+    // Declared pathways are bidirectional: [A, B] also wires B to A.
+    const pathways: TwoWayConfig[] = [
+        [
+            sepoliaContract, // Chain A contract
+            baseSepoliaContract, // Chain B contract
+            [REQUIRED_DVNS, []], // [ requiredDVN[], [ optionalDVN[], threshold ] ]
+            [15, 10], // [A to B confirmations, B to A confirmations]
+            [enforcedOptions(baseSepoliaContract), enforcedOptions(sepoliaContract)], // gas on B, gas on A
+        ],
+    ]
     const connections = await generateConnectionsConfig(pathways)
     return {
-        contracts: [
-            { contract: sepoliaContract },
-            { contract: baseSepoliaContract },
-            { contract: optimismContract },
-            { contract: avalancheContract },
-            { contract: arbitrumContract },
-        ],
+        contracts: [{ contract: sepoliaContract }, { contract: baseSepoliaContract }],
         connections,
     }
 }

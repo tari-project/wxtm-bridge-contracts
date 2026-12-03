@@ -55,7 +55,7 @@ contract wXTMControllerTest is TestHelperOz5 {
             _deployContractAndProxy(
                 type(wXTM).creationCode,
                 abi.encode(address(endpoints[aEid])),
-                abi.encodeWithSelector(wXTM.initialize.selector, "WrappedXTM", "WXTM", "1", admin)
+                abi.encodeWithSelector(wXTM.initializeV1.selector, "WrappedXTM", "WXTM", "1", admin)
             )
         );
 

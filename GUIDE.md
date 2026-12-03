@@ -33,6 +33,9 @@ owners and threshold) match the published addresses. Only then sign.
 
 #### **Set Peers - Create Connections Between Contracts**
 
+Cross-chain is disabled and a peer is a second mint authority: read the README section "Cross-chain (LayerZero) is
+disabled" before wiring anything.
+
 `npx hardhat lz:oapp:wire --oapp-config layerzero.config.ts`
 Setup info: https://docs.layerzero.network/v2/developers/evm/technical-reference/simple-config
 

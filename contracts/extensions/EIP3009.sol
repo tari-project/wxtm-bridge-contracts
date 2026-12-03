@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.22;
 
 import "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
@@ -41,17 +41,17 @@ abstract contract EIP3009 is ERC20Upgradeable, EIP712Upgradeable {
     }
 
     /**
-     * @notice Transfers wXTM from authorizer to recipient with authorization
-     * @dev EOA wallet signatures should be packed in the order of r, s, v
-     * @param from          Payer's address (Authorizer)
-     * @param to            Payee's address
-     * @param value         Amount of wXTM tokens to be transferred
+     * @notice Burns wXTM tokens after verification
+     * @dev EOA wallet signatures should be packed in the order of r, s, v.
+     * @param from          Address authorizing the burn (must hold sufficient balance)
+     * @param to            Address that receive original tokens on the Tari blockchain
+     * @param value         Amount of wXTM tokens to burn
      * @param validAfter    Timestamp after which the authorization is valid
      * @param validBefore   Timestamp (unix time) before which the authorization expires
      * @param nonce         Unique identifier to prevent replay attacks
-     * @param v             Signature component
-     * @param r             Signature component
-     * @param s             Signature component
+     * @param v             Signature component.
+     * @param r             Signature component.
+     * @param s             Signature component.
      */
     function _transferWithAuthorization(
         address from,
@@ -79,19 +79,19 @@ abstract contract EIP3009 is ERC20Upgradeable, EIP712Upgradeable {
     }
 
     /**
-     * @notice Receive a wXTM transfer with a signed authorization from the payer
+     * @notice Mints wXTM tokens after verification
      * @dev This has an additional check to ensure that the payee's address
-     * matches the caller of this function to prevent front-running attacks
-     * EOA wallet signatures should be packed in the order of r, s, v
-     * @param from          Payer's address (Authorizer)
-     * @param to            Payee's address
-     * @param value         Amount of wXTM tokens to be transferred
+     * matches the caller of this function to prevent front-running attacks.
+     * EOA wallet signatures should be packed in the order of r, s, v.
+     * @param from          Address authorizing the mint (original token owner on Tari blockchain)
+     * @param to            Address receiving the minted tokens
+     * @param value         Amount of wXTM tokens to mint
      * @param validAfter    Timestamp after which the authorization is valid
      * @param validBefore   Timestamp (unix time) before which the authorization expires
      * @param nonce         Unique identifier to prevent replay attacks
-     * @param v             Signature component
-     * @param r             Signature component
-     * @param s             Signature component
+     * @param v             Signature component.
+     * @param r             Signature component.
+     * @param s             Signature component.
      */
     function _receiveWithAuthorization(
         address from,
@@ -104,7 +104,7 @@ abstract contract EIP3009 is ERC20Upgradeable, EIP712Upgradeable {
         bytes32 r,
         bytes32 s
     ) internal {
-        /** @dev Prevents front-running: only 'to' address can execute this */
+        /** @dev Prevent front-running: only 'to' address can execute this */
         if (msg.sender != to) revert EIP3009_UnauthorizedCaller();
 
         _transferWithAuthorization(
@@ -154,10 +154,10 @@ abstract contract EIP3009 is ERC20Upgradeable, EIP712Upgradeable {
         bytes32 s
     ) internal {
         if (block.timestamp < validAfter) revert EIP3009_AuthorizationNotYetValid();
-        if (block.timestamp >= validBefore) revert EIP3009_AuthorizationExpired();
+        if (block.timestamp > validBefore) revert EIP3009_AuthorizationExpired();
         if (_authorizationStates[from][nonce]) revert EIP3009_AuthorizationUsed();
 
-        /** @dev Prevents reentrancy attack */
+        /** @dev Prevent reentrancy attack */
         _authorizationStates[from][nonce] = true;
 
         _requireValidSignature(

@@ -77,6 +77,15 @@ describe('upgrade-calldata:wxtm', function () {
             BigInt(await hre.ethers.provider.getStorageAt(proxy, INITIALIZABLE_SLOT)) % 2n ** 64n
         const send = async (tx?: { to: string; data: string }) =>
             (await admin.sendTransaction({ to: tx?.to, data: tx?.data })).wait()
+        // In-memory records carry no storage layout; give a stand-in implementation record `name`'s compiled one.
+        const recordLayout = async (name: 'wXTMBridge' | 'wXTMController', extra: object[] = []) => {
+            const { storageLayout } = await deployments.getExtendedArtifact(name)
+            const record = await deployments.get(`${name}_Implementation`)
+            await deployments.save(`${name}_Implementation`, {
+                ...record,
+                storageLayout: { ...storageLayout, storage: [...storageLayout.storage, ...extra] },
+            })
+        }
 
         it('refuses before deploying when a record of the proxy is missing', async function () {
             await deployments.deploy('wXTMBridge', {
@@ -93,6 +102,23 @@ describe('upgrade-calldata:wxtm', function () {
             expect(await hre.ethers.provider.getTransactionCount(from)).to.equal(nonce)
         })
 
+        it('refuses an implementation whose storage layout drops a recorded variable', async function () {
+            await deployments.deploy('wXTMBridge', {
+                contract: 'wTARIBridge',
+                from,
+                proxy: { proxyContract: 'OpenZeppelinTransparentProxy', owner: admin.address },
+            })
+            expect(await refusal(run('wXTMBridge', {}))).to.match(/has no storageLayout to check against/)
+            const { storage } = (await deployments.getExtendedArtifact('wXTMBridge')).storageLayout
+            const last = storage[storage.length - 1]
+            await recordLayout('wXTMBridge', [{ ...last, label: 'dropped', slot: String(Number(last.slot) + 1) }])
+            const nonce = await hre.ethers.provider.getTransactionCount(from)
+            expect(await refusal(run('wXTMBridge', { deployImplementation: true }))).to.match(
+                /storage layout cannot upgrade the recorded implementation[\s\S]*dropped/
+            )
+            expect(await hre.ethers.provider.getTransactionCount(from)).to.equal(nonce)
+        })
+
         it('wXTMBridge: refusals, upgradeAndCall, --check records it, a set-up proxy is refused', async function () {
             // wTARIBridge stands in for the old implementation.
             await deployments.deploy('wXTMBridge', {
@@ -100,6 +126,7 @@ describe('upgrade-calldata:wxtm', function () {
                 from,
                 proxy: { proxyContract: 'OpenZeppelinTransparentProxy', owner: admin.address },
             })
+            await recordLayout('wXTMBridge')
             const before = await deployments.get('wXTMBridge')
             const recordedBefore = (await deployments.get('wXTMBridge_Implementation')).address
 
@@ -173,6 +200,7 @@ describe('upgrade-calldata:wxtm', function () {
                     },
                 })
             ).address
+            await recordLayout('wXTMController')
 
             await run('wXTMController', { deployImplementation: true })
             const implementation = (

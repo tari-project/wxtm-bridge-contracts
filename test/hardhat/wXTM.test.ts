@@ -1,4 +1,8 @@
+import fs from 'fs'
+import path from 'path'
+
 import { SignerWithAddress } from '@nomiclabs/hardhat-ethers/signers'
+import { expect } from 'chai'
 import { Contract, ContractFactory } from 'ethers'
 import { deployments, ethers } from 'hardhat'
 
@@ -53,5 +57,17 @@ describe('wXTM Test', function () {
 
     it('test contracts with foundry', async () => {
         await ethers.getContractFactory('wXTM')
+    })
+
+    // The recorded solc input compiles to exactly the recorded bytecode (metadata hash included), which mainnet
+    // runs, so equal sources mean the repo holds the deployed source.
+    it('wXTM.sol and extensions/EIP3009.sol are the mainnet implementation sources', function () {
+        const root = path.join(__dirname, '..', '..')
+        const record = (file: string) =>
+            JSON.parse(fs.readFileSync(path.join(root, 'deployments/mainnet', file), 'utf8'))
+        const { sources } = record(`solcInputs/${record('wXTM_Implementation.json').solcInputHash}.json`)
+        for (const source of ['contracts/wXTM.sol', 'contracts/extensions/EIP3009.sol']) {
+            expect(fs.readFileSync(path.join(root, source), 'utf8'), source).to.equal(sources[source].content)
+        }
     })
 })

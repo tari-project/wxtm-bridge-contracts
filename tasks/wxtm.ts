@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process'
 
+import { getStorageUpgradeReport, withValidationDefaults } from '@openzeppelin/upgrades-core'
 import { ethers } from 'ethers'
 import { task, types } from 'hardhat/config'
 import { HardhatRuntimeEnvironment } from 'hardhat/types'
@@ -97,6 +98,17 @@ export async function upgradeCalldataAction(args: Args, hre: HardhatRuntimeEnvir
     // here, so print and --check need no deployer key (a second person can reproduce the output).
     const { deterministicDeployment: salt, ...options } = implementationOptions(name)
     const artifact = await hre.deployments.getExtendedArtifact(name)
+    // hardhat-deploy does not check storage: refuse an implementation whose layout breaks the recorded one's.
+    const recordedLayout = (await hre.deployments.get(`${name}_Implementation`)).storageLayout
+    if (!recordedLayout) {
+        throw new Error(
+            `deployments/${hre.network.name}/${name}_Implementation.json has no storageLayout to check against`
+        )
+    }
+    const layout = getStorageUpgradeReport(recordedLayout, artifact.storageLayout, withValidationDefaults({}))
+    if (!layout.pass) {
+        throw new Error(`${name} storage layout cannot upgrade the recorded implementation:\n${layout.explain(false)}`)
+    }
     const initCodeHash = ethers.utils.keccak256(artifact.bytecode)
     const implementation = ethers.utils.getCreate2Address(CREATE2_FACTORY, salt, initCodeHash)
     if (args.deployImplementation) {

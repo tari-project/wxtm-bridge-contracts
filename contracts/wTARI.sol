@@ -2,10 +2,10 @@
 pragma solidity ^0.8.22;
 
 import { OFTUpgradeable } from "@layerzerolabs/oft-evm-upgradeable/contracts/oft/OFTUpgradeable.sol";
-import { EIP3009 } from "./extensions/EIP3009.sol";
+import { EIP3009V2 } from "./extensions/EIP3009V2.sol";
 import { AccessControlUpgradeable } from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 
-contract wTARI is OFTUpgradeable, EIP3009, AccessControlUpgradeable {
+contract wTARI is OFTUpgradeable, EIP3009V2, AccessControlUpgradeable {
     error ZeroAmount();
 
     bytes32 private constant MINTER_ROLE = keccak256("MINTER_ROLE");
@@ -22,7 +22,7 @@ contract wTARI is OFTUpgradeable, EIP3009, AccessControlUpgradeable {
     ) external initializer {
         __Ownable_init(_delegate);
         __OFT_init(_name, _symbol, _delegate);
-        __EIP712_init(_symbol, _version);
+        __EIP712_init(_name, _version);
         __AccessControl_init();
 
         _grantRole(DEFAULT_ADMIN_ROLE, _delegate);

@@ -6,7 +6,7 @@ import { type DeployFunction } from 'hardhat-deploy/types'
 import { EndpointId, endpointIdToNetwork } from '@layerzerolabs/lz-definitions'
 import { getDeploymentAddressAndAbi } from '@layerzerolabs/lz-evm-sdk-v2'
 
-import { assertNotListedElsewhere, getAdmin } from '../../utils/admin'
+import { assertNotListedElsewhere, getAdmin, hasRole } from '../../utils/admin'
 import verify from '../../utils/verify'
 
 const contractName = 'wXTM'
@@ -24,9 +24,28 @@ const deploy: DeployFunction = async (hre) => {
     console.log(`Deployer: ${deployer}`)
     console.log(`Admin: ${admin}`)
 
-    // wXTM is never upgraded or changed from this repo: its source no longer matches the deployed implementation.
+    // initializeV1 runs in the proxy constructor; never go on with a proxy that is not initialised to the admin, also
+    // on a rerun after a failed deploy (hardhat-deploy has saved the record by then).
+    const assertInitialised = async (address: string, initialAdmin: string) => {
+        if (!(await hasRole(hre, address, ethers.constants.HashZero, initialAdmin))) {
+            throw new Error(
+                `${contractName} proxy ${address}: admin ${initialAdmin} lacks DEFAULT_ADMIN_ROLE (not initialised to the admin)`
+            )
+        }
+    }
+
+    // wXTM is never upgraded from this repo (contracts/wXTM.sol is the mainnet implementation's source, see README).
     const existing = await deployments.getOrNull(contractName)
     if (existing) {
+        // Only this repo's build is checked, against the admin it was initialised with; the testnet records are older
+        // test builds (initializeV7) whose admin or implementation has since changed.
+        // hardhat-deploy records `execute` but its Deployment type leaves it out.
+        const { execute } = existing as { execute?: { methodName: string; args: string[] } }
+        if (execute?.methodName === 'initializeV1') {
+            await assertInitialised(existing.address, execute.args[3])
+        } else {
+            console.log(`wXTM ${existing.address} is not this repo's build (${execute?.methodName}); not checked`)
+        }
         console.log(`wXTM already deployed at ${existing.address}; not touched`)
         return
     }
@@ -68,12 +87,14 @@ const deploy: DeployFunction = async (hre) => {
             owner: admin,
             execute: {
                 init: {
-                    methodName: 'initialize',
+                    methodName: 'initializeV1',
                     args: ['WrappedXTM', 'wXTM', '1', admin],
                 },
             },
         },
     })
+
+    await assertInitialised(proxy.address, admin)
 
     console.log(
         `wXTM proxy contract deployed to network: ${hre.network.name}, address: ${proxy.address}, implementation: ${proxy.implementation}`
