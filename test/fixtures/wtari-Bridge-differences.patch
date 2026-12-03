@@ -1,11 +1,12 @@
 --- wXTM
 +++ wTARI
-@@ -19,2 +19,2 @@
+@@ -19,2 +19,3 @@
 -uint256 private constant MIN_TARGET_TARI_ADDRESS_LENGTH = 45;
 -uint256 private constant MAX_TARGET_TARI_ADDRESS_LENGTH = 443;
++uint256 private constant BECH32_CHARSET = 0x7ff7dfa0000000003fd000000000000;
 +bytes32 private immutable OOTLE_PREFIX;
 +uint256 private immutable OOTLE_HRP_LENGTH;
-@@ -24 +24,7 @@
+@@ -24 +25,7 @@
 -constructor() {
 +constructor(string memory hrp) {
 +bytes memory prefix = bytes(hrp);
@@ -14,19 +15,19 @@
 +}
 +OOTLE_PREFIX = bytes32(prefix);
 +OOTLE_HRP_LENGTH = prefix.length;
-@@ -45,0 +52,5 @@
+@@ -45,0 +53,5 @@
 +modifier whenOperational() {
 +if (_getInitializedVersion() < ACCESS_VERSION) revert InvalidInitialization();
 +_requireNotPaused();
 +_;
 +}
-@@ -52 +63 @@
+@@ -52 +64 @@
 -function bridgeToTari(string memory targetTariAddress, uint256 value) external whenNotPaused {
 +function bridgeToTari(string memory targetTariAddress, uint256 value) external whenOperational {
-@@ -69 +80 @@
+@@ -69 +81 @@
 -) external whenNotPaused {
 +) external whenOperational {
-@@ -102,4 +113,4 @@
+@@ -102,4 +114,4 @@
 -function _checkTargetTariAddress(string memory targetTariAddress) private pure {
 -bytes memory b = bytes(targetTariAddress);
 -if (b.length < MIN_TARGET_TARI_ADDRESS_LENGTH || b.length > MAX_TARGET_TARI_ADDRESS_LENGTH) {
@@ -35,7 +36,7 @@
 +bytes memory hrp = new bytes(OOTLE_HRP_LENGTH);
 +for (uint256 i = 0; i < hrp.length; i++) hrp[i] = OOTLE_PREFIX[i];
 +return string(hrp);
-@@ -107,6 +118,16 @@
+@@ -107,6 +119,14 @@
 -for (uint256 i = 0; i < b.length; i++) {
 -bytes1 c = b[i];
 -bool isBase58 = (c >= "1" && c <= "9") ||
@@ -53,8 +54,6 @@
 +if (b[i] != OOTLE_PREFIX[i]) revert InvalidTargetTariAddress();
 +}
 +if (b[prefixLength] != "1") revert InvalidTargetTariAddress();
-+bytes32 alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 +for (uint256 i = prefixLength + 1; i < b.length; i++) {
-+uint256 word;
-+while (word < 32 && b[i] != alphabet[word]) word++;
-+if (word == 32) revert InvalidTargetTariAddress();
++uint256 c = uint8(b[i]);
++if (c >= 0x80 || (BECH32_CHARSET >> c) & 1 == 0) revert InvalidTargetTariAddress();

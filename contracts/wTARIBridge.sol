@@ -31,6 +31,9 @@ contract wTARIBridge is AccessControlUpgradeable, PausableUpgradeable {
     /// ceil(8 * bytes / 5) bech32 characters, followed by six checksum characters.
     /// Including HRP and separator gives 114..216 (otl_) or 118..220 (otl_esm_).
     /// Ristretto key validation remains off-chain.
+    /// @dev Bit c is set for each ASCII code c in the bech32 alphabet "qpzry9x8gf2tvdw0s3jn54khce6mua7l".
+    uint256 private constant BECH32_CHARSET = 0x7ff7dfa0000000003fd000000000000;
+
     bytes32 private immutable OOTLE_PREFIX;
     uint256 private immutable OOTLE_HRP_LENGTH;
 
@@ -180,11 +183,9 @@ contract wTARIBridge is AccessControlUpgradeable, PausableUpgradeable {
             if (b[i] != OOTLE_PREFIX[i]) revert InvalidTargetTariAddress();
         }
         if (b[prefixLength] != "1") revert InvalidTargetTariAddress();
-        bytes32 alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
         for (uint256 i = prefixLength + 1; i < b.length; i++) {
-            uint256 word;
-            while (word < 32 && b[i] != alphabet[word]) word++;
-            if (word == 32) revert InvalidTargetTariAddress();
+            uint256 c = uint8(b[i]);
+            if (c >= 0x80 || (BECH32_CHARSET >> c) & 1 == 0) revert InvalidTargetTariAddress();
         }
     }
 }

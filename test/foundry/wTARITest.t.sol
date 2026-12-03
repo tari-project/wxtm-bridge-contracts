@@ -407,6 +407,60 @@ contract wTARITest is TestHelperOz5 {
         assertEq(token.balanceOf(user), 0);
     }
 
+    function test_bech32_mask_matches_the_alphabet() public {
+        bytes memory alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+        uint256 mask;
+        for (uint256 i = 0; i < alphabet.length; i++) mask |= 1 << uint8(alphabet[i]);
+
+        vm.prank(safeOwner);
+        highSafe.exec(address(controller), abi.encodeCall(wTARIController.mintHighAmount, (user, 32_000 ether)));
+
+        // Every byte value in a data position: the bridge accepts exactly the 32 the alphabet sets in the mask.
+        bytes memory target = bytes(OOTLE_ADDRESS);
+        vm.startPrank(user);
+        token.approve(address(bridge), 32_000 ether);
+        for (uint256 c = 0; c < 256; c++) {
+            target[20] = bytes1(uint8(c));
+            if ((mask >> c) & 1 == 0) vm.expectRevert(wTARIBridge.InvalidTargetTariAddress.selector);
+            bridge.bridgeToTari(string(target), 1000 ether);
+        }
+        vm.stopPrank();
+        assertEq(token.balanceOf(user), 0);
+    }
+
+    function test_bridge_gas_does_not_depend_on_address_characters() public {
+        vm.prank(safeOwner);
+        lowSafe.exec(address(controller), abi.encodeCall(wTARIController.mintLowAmount, (user, 5000 ether)));
+
+        vm.startPrank(user);
+        token.approve(address(bridge), 5000 ether);
+        bridge.bridgeToTari(OOTLE_ADDRESS, 1000 ether); // warm the slots so the calls below compare like for like
+        uint256 best = _unwrapGas(_filled("q", 118));
+        uint256 worst = _unwrapGas(_filled("l", 118));
+        uint256 real = _unwrapGas(OOTLE_ADDRESS);
+        uint256 longest = _unwrapGas(_filled("l", 220));
+        vm.stopPrank();
+
+        // Measured 119k for each 118-character address and 140k at 220; a per-character alphabet search cost
+        // 497k for the real address, 919k for all "l" and 1.69M at 220.
+        assertApproxEqAbs(worst, best, 1000);
+        assertApproxEqAbs(real, best, 1000);
+        assertLt(worst, 135_000);
+        assertLt(longest, 160_000);
+    }
+
+    function _filled(bytes1 char, uint256 length) internal pure returns (string memory) {
+        bytes memory target = new bytes(length);
+        for (uint256 i = 0; i < length; i++) target[i] = i < 9 ? bytes(OOTLE_ADDRESS)[i] : char;
+        return string(target);
+    }
+
+    function _unwrapGas(string memory target) internal returns (uint256 used) {
+        used = gasleft();
+        bridge.bridgeToTari(target, 1000 ether);
+        used -= gasleft();
+    }
+
     function _signReceive(
         uint256 value,
         uint256 validAfter,
