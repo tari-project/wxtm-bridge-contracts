@@ -284,6 +284,47 @@ contract wTARITest is TestHelperOz5 {
         assertTrue(token.authorizationState(address(wallet), authNonce));
     }
 
+    function test_authorization_cannot_be_replayed() public {
+        vm.prank(safeOwner);
+        lowSafe.exec(address(controller), abi.encodeCall(wTARIController.mintLowAmount, (user, 2000 ether)));
+        uint256 validBefore = block.timestamp + 1 hours;
+        bytes32 authNonce = keccak256("once");
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+            userKey,
+            _digest(_transferHash(user, 1000 ether, validBefore, authNonce))
+        );
+
+        token.transferWithAuthorization(user, admin, 1000 ether, 0, validBefore, authNonce, v, r, s);
+        vm.expectRevert(EIP3009V2.EIP3009_AuthorizationUsed.selector);
+        token.transferWithAuthorization(user, admin, 1000 ether, 0, validBefore, authNonce, v, r, s);
+        assertEq(token.balanceOf(admin), 1000 ether);
+    }
+
+    function test_cancelled_authorization_cannot_be_used() public {
+        address[2] memory authorizers = [user, address(new ERC1271WalletMock(user))];
+        uint256 validBefore = block.timestamp + 1 hours;
+        bytes32 authNonce = keccak256("cancelled");
+        for (uint256 i = 0; i < authorizers.length; i++) {
+            address authorizer = authorizers[i];
+            (uint8 v, bytes32 r, bytes32 s) = vm.sign(userKey, _digest(_cancelHash(authorizer, authNonce)));
+            token.cancelAuthorization(authorizer, authNonce, v, r, s);
+            assertTrue(token.authorizationState(authorizer, authNonce));
+
+            (v, r, s) = vm.sign(userKey, _digest(_transferHash(authorizer, 0, validBefore, authNonce)));
+            vm.expectRevert(EIP3009V2.EIP3009_AuthorizationUsed.selector);
+            token.transferWithAuthorization(authorizer, admin, 0, 0, validBefore, authNonce, v, r, s);
+        }
+    }
+
+    function test_cancel_signed_by_another_key_reverts() public {
+        (, uint256 otherKey) = makeAddrAndKey("other");
+        bytes32 authNonce = keccak256("cancel");
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(otherKey, _digest(_cancelHash(user, authNonce)));
+        vm.expectRevert(EIP3009V2.EIP3009_InvalidSignature.selector);
+        token.cancelAuthorization(user, authNonce, v, r, s);
+        assertFalse(token.authorizationState(user, authNonce));
+    }
+
     function test_mint_then_bridge_to_tari_emits_nonce_zero() public {
         vm.prank(safeOwner);
         lowSafe.exec(address(controller), abi.encodeCall(wTARIController.mintLowAmount, (user, 3000 ether)));
@@ -333,6 +374,26 @@ contract wTARITest is TestHelperOz5 {
             )
         );
         return vm.sign(userKey, keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), structHash)));
+    }
+
+    function _transferHash(
+        address from,
+        uint256 value,
+        uint256 validBefore,
+        bytes32 authNonce
+    ) internal view returns (bytes32) {
+        return
+            keccak256(
+                abi.encode(token.TRANSFER_WITH_AUTHORIZATION_TYPEHASH(), from, admin, value, 0, validBefore, authNonce)
+            );
+    }
+
+    function _cancelHash(address authorizer, bytes32 authNonce) internal view returns (bytes32) {
+        return keccak256(abi.encode(token.CANCEL_AUTHORIZATION_TYPEHASH(), authorizer, authNonce));
+    }
+
+    function _digest(bytes32 structHash) internal view returns (bytes32) {
+        return keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), structHash));
     }
 
     function _domainSeparator() internal view returns (bytes32) {
