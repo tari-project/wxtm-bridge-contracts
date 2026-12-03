@@ -82,6 +82,21 @@ once per `bridgeToTari` or `bridgeToTariWithAuthorization`, after burning `amoun
 - Know that tokens sent to a bridge with a plain `transfer`, or burned with `wXTM.burn` or `wTARI.burn`, emit no
   `TokensUnwrapped` and are lost: nothing releases them on Tari.
 
+### Cross-chain (LayerZero) is disabled
+
+wXTM and wTARI are LayerZero OFTs, but cross-chain transfers are disabled: no peer is set on mainnet, and `check:wtari`
+fails if wTARI ever emitted `PeerSet`.
+
+- `setPeer` (by the token owner; for wTARI the proxy-admin Safe, which is also its LayerZero delegate) would make the
+  peer a second mint authority outside wXTMController and wTARIController: a message from a peer mints without the
+  controller's roles, limits or pause.
+- The SEC-01 watcher alerts on wXTM `PeerSet`; the wTARI watcher (SEC-57) does the same for wTARI. `check:wtari` only
+  checks at deploy time.
+- `layerzero.config.ts` lists only the testnet wXTM pathway (Sepolia and Base Sepolia), with two required DVNs
+  (LayerZero Labs and Horizen) and no `lzReceive` gas: wiring refuses until a profiled gas value for each destination
+  is committed. Wiring any pathway (`npx hardhat lz:oapp:wire --oapp-config layerzero.config.ts`) needs a reviewed
+  change to that file and an owner decision, because it creates the second mint authority above.
+
 ## So what is an Omnichain Fungible Token?
 
 The Omnichain Fungible Token (OFT) Standard is an ERC20 token that can be transferred across multiple blockchains without asset wrapping or middlechains.
