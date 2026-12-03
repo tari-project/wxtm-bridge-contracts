@@ -69,6 +69,19 @@ are checked with OpenZeppelin `SignatureChecker`, so the signer may be an EOA or
 functions keep their `(v, r, s)` arguments, so the signature is always the packed 65-byte `r, s, v`: contract wallets
 whose signatures are not 65 bytes (for example a Safe with a threshold above 1) still cannot authorize.
 
+### Bridge events (`TokensUnwrapped`)
+
+wXTMBridge and wTARIBridge emit `TokensUnwrapped(address from, string targetTariAddress, uint256 amount, uint256 nonce)`
+once per `bridgeToTari` or `bridgeToTariWithAuthorization`, after burning `amount`. Consumers must:
+
+- Expect no indexed fields: filter on the bridge address and the event topic, and decode every field from the data.
+- Deduplicate on (chain id, bridge address, transaction hash, log index). `nonce` is a per-bridge counter that restarts
+  at 0 when a bridge is redeployed, so it is not unique on its own.
+- Accept only logs emitted by the known bridge proxy of that chain (the package's `deployments.json`): any contract can
+  emit an event with the same signature.
+- Know that tokens sent to a bridge with a plain `transfer`, or burned with `wXTM.burn` or `wTARI.burn`, emit no
+  `TokensUnwrapped` and are lost: nothing releases them on Tari.
+
 ## So what is an Omnichain Fungible Token?
 
 The Omnichain Fungible Token (OFT) Standard is an ERC20 token that can be transferred across multiple blockchains without asset wrapping or middlechains.
