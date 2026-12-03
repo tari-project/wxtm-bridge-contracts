@@ -3,8 +3,14 @@ pragma solidity ^0.8.22;
 
 import { ERC20Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
 import { EIP712Upgradeable } from "@openzeppelin/contracts-upgradeable/utils/cryptography/EIP712Upgradeable.sol";
-import { ECDSA } from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import { SignatureChecker } from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 
+/**
+ * @notice EIP-3009 (transfer/receive/cancel with authorization) for wTARI: an authorization is valid only while
+ * validAfter < block.timestamp < validBefore, and the signer may be an EOA or an ERC-1271 contract wallet.
+ * @dev The external functions keep the (v, r, s) arguments, so a signature must be the 65-byte r, s, v packing:
+ * contract wallets whose ERC-1271 signatures are not 65 bytes (e.g. a Safe with a threshold above 1) cannot authorize.
+ */
 abstract contract EIP3009V2 is ERC20Upgradeable, EIP712Upgradeable {
     error EIP3009_AuthorizationNotYetValid();
     error EIP3009_AuthorizationExpired();
@@ -41,11 +47,11 @@ abstract contract EIP3009V2 is ERC20Upgradeable, EIP712Upgradeable {
     }
 
     /**
-     * @notice Transfers wXTM from authorizer to recipient with authorization
-     * @dev EOA wallet signatures should be packed in the order of r, s, v
+     * @notice Transfers wTARI from authorizer to recipient with authorization
+     * @dev Signatures (EOA or ERC-1271) are packed in the order of r, s, v
      * @param from          Payer's address (Authorizer)
      * @param to            Payee's address
-     * @param value         Amount of wXTM tokens to be transferred
+     * @param value         Amount of wTARI tokens to be transferred
      * @param validAfter    Timestamp after which the authorization is valid
      * @param validBefore   Timestamp (unix time) before which the authorization expires
      * @param nonce         Unique identifier to prevent replay attacks
@@ -79,13 +85,13 @@ abstract contract EIP3009V2 is ERC20Upgradeable, EIP712Upgradeable {
     }
 
     /**
-     * @notice Receive a wXTM transfer with a signed authorization from the payer
+     * @notice Receive a wTARI transfer with a signed authorization from the payer
      * @dev This has an additional check to ensure that the payee's address
      * matches the caller of this function to prevent front-running attacks
-     * EOA wallet signatures should be packed in the order of r, s, v
+     * Signatures (EOA or ERC-1271) are packed in the order of r, s, v
      * @param from          Payer's address (Authorizer)
      * @param to            Payee's address
-     * @param value         Amount of wXTM tokens to be transferred
+     * @param value         Amount of wTARI tokens to be transferred
      * @param validAfter    Timestamp after which the authorization is valid
      * @param validBefore   Timestamp (unix time) before which the authorization expires
      * @param nonce         Unique identifier to prevent replay attacks
@@ -153,7 +159,7 @@ abstract contract EIP3009V2 is ERC20Upgradeable, EIP712Upgradeable {
         bytes32 r,
         bytes32 s
     ) internal {
-        if (block.timestamp < validAfter) revert EIP3009_AuthorizationNotYetValid();
+        if (block.timestamp <= validAfter) revert EIP3009_AuthorizationNotYetValid();
         if (block.timestamp >= validBefore) revert EIP3009_AuthorizationExpired();
         if (_authorizationStates[from][nonce]) revert EIP3009_AuthorizationUsed();
 
@@ -178,6 +184,8 @@ abstract contract EIP3009V2 is ERC20Upgradeable, EIP712Upgradeable {
      * @param signature     Signature byte array produced by an EOA wallet or a contract wallet
      */
     function _requireValidSignature(address signer, bytes32 dataHash, bytes memory signature) private view {
-        if (signer != ECDSA.recover(_hashTypedDataV4(dataHash), signature)) revert EIP3009_InvalidSignature();
+        if (!SignatureChecker.isValidSignatureNow(signer, _hashTypedDataV4(dataHash), signature)) {
+            revert EIP3009_InvalidSignature();
+        }
     }
 }

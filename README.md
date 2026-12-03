@@ -46,6 +46,29 @@ href="https://docs.layerzero.network/v2/developers/evm/technical-reference/dvn-a
   must not re-run `__OFT_init`, `__EIP712_init`, `__Ownable_init` or `__AccessControl_init`, or grant roles again. Run
   it in the same `upgradeAndCall` as the upgrade.
 
+### EIP-3009 authorizations
+
+`transferWithAuthorization`, `receiveWithAuthorization` (used by `bridgeToTariWithAuthorization`) and
+`cancelAuthorization` differ between the two tokens. Build the EIP-712 domain from `eip712Domain()`, never from
+`name()` or `symbol()`.
+
+wXTM deviates from EIP-3009 (`contracts/extensions/EIP3009.sol`, `contracts/interfaces/IwXTM.sol`). Fixing it needs a
+wXTM upgrade, which is not planned:
+
+- Both validity bounds are inclusive: an authorization is accepted while
+  `validAfter <= block.timestamp <= validBefore`, so it still works in a block whose timestamp equals `validBefore`.
+  EIP-3009 requires `validAfter < block.timestamp < validBefore`.
+- Only EOA signatures are accepted (ECDSA recovery). Contract wallets (ERC-1271) cannot authorize.
+- The EIP-712 domain name is the symbol `wXTM`, not the token name.
+
+Queued for the next wXTM upgrade: the strict comparison `validAfter < block.timestamp < validBefore`.
+
+wTARI (`contracts/extensions/EIP3009V2.sol`) follows EIP-3009: an authorization is valid only while
+`validAfter < block.timestamp < validBefore`, the EIP-712 domain name is the token name `WrappedTARI`, and signatures
+are checked with OpenZeppelin `SignatureChecker`, so the signer may be an EOA or an ERC-1271 contract wallet. The
+functions keep their `(v, r, s)` arguments, so the signature is always the packed 65-byte `r, s, v`: contract wallets
+whose signatures are not 65 bytes (for example a Safe with a threshold above 1) still cannot authorize.
+
 ## So what is an Omnichain Fungible Token?
 
 The Omnichain Fungible Token (OFT) Standard is an ERC20 token that can be transferred across multiple blockchains without asset wrapping or middlechains.

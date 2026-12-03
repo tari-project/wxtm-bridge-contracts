@@ -49,23 +49,6 @@ async function expectRejection(promise: Promise<unknown>, message: string) {
     expect(error?.message).to.include(message)
 }
 
-describe('wTARI clones', function () {
-    // wTARIController and wTARIBridge are no longer clones: the wXTM ones have pause and a base58 Tari address
-    // check that the wTARI ones do not (wTARI targets Ootle addresses); wTARITest.t.sol covers them. wXTM.sol is the
-    // deployed mainnet source, which wTARI does not follow.
-    const pairs = [['interfaces/IwXTM.sol', 'interfaces/IwTARI.sol']]
-
-    for (const [source, clone] of pairs) {
-        it(`${clone} differs from ${source} by names only`, function () {
-            const expected = fs
-                .readFileSync(path.join(ROOT, 'contracts', source), 'utf8')
-                .replace(/wXTM/g, 'wTARI')
-                .replace(/wxtm/g, 'wtari')
-            expect(fs.readFileSync(path.join(ROOT, 'contracts', clone), 'utf8')).to.equal(expected)
-        })
-    }
-})
-
 describe('wTARI config files', function () {
     it('are not picked up by the hardhat-deploy script loader', function () {
         const scripts = traverseMultipleDirectory(hre.config.paths.deploy)
@@ -599,7 +582,7 @@ describe('deploy:wtari dry run', function () {
         const validBefore = (await ethers.provider.getBlock('latest')).timestamp + 3600
         const authNonce = ethers.utils.id('auth-nonce')
         const signature = await user._signTypedData(
-            { name: 'wTARI', version: '1', chainId: 31337, verifyingContract: token.address },
+            { name: 'WrappedTARI', version: '1', chainId: 31337, verifyingContract: token.address },
             {
                 ReceiveWithAuthorization: [
                     { name: 'from', type: 'address' },

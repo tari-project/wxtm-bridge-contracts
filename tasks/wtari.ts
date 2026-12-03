@@ -1026,13 +1026,13 @@ export async function checkWtariDeployment(
     }
     const domain = await token.eip712Domain()
     if (
-        domain.name !== 'wTARI' ||
+        domain.name !== 'WrappedTARI' ||
         domain.version !== '1' ||
         !domain.chainId.eq(chainId) ||
         domain.verifyingContract.toLowerCase() !== token.address.toLowerCase()
     ) {
         failures.push(
-            `wTARI: EIP-712 domain ${domain.name} ${domain.version} ${domain.chainId} ${domain.verifyingContract} is not wTARI 1 ${chainId} ${token.address}`
+            `wTARI: EIP-712 domain ${domain.name} ${domain.version} ${domain.chainId} ${domain.verifyingContract} is not WrappedTARI 1 ${chainId} ${token.address}`
         )
     }
     const sharedDecimals: number = await token.sharedDecimals()

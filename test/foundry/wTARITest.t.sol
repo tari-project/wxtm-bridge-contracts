@@ -5,6 +5,7 @@ import { wTARI } from "../../contracts/wTARI.sol";
 import { wTARIBridge } from "../../contracts/wTARIBridge.sol";
 import { wTARIController } from "../../contracts/wTARIController.sol";
 import { SafeMock } from "../mocks/SafeMock.sol";
+import { ERC1271WalletMock } from "../mocks/ERC1271WalletMock.sol";
 
 import { EIP3009V2 } from "../../contracts/extensions/EIP3009V2.sol";
 import { TestHelperOz5 } from "@layerzerolabs/test-devtools-evm-foundry/contracts/TestHelperOz5.sol";
@@ -85,6 +86,10 @@ contract wTARITest is TestHelperOz5 {
     function test_metadata() public view {
         assertEq(token.symbol(), "wTARI");
         assertEq(token.decimals(), 18);
+        // The EIP-712 domain name is the token name, as EIP-3009 expects.
+        (, string memory name, string memory version, , , , ) = token.eip712Domain();
+        assertEq(name, "WrappedTARI");
+        assertEq(version, "1");
     }
 
     function test_initializers_cannot_be_rerun() public {
@@ -210,7 +215,7 @@ contract wTARITest is TestHelperOz5 {
         lowSafe.exec(address(controller), abi.encodeCall(wTARIController.mintLowAmount, (user, 3000 ether)));
         uint256 validBefore = block.timestamp + 1 hours;
 
-        (uint8 v, bytes32 r, bytes32 s) = _signReceive(1000 ether, validBefore, keccak256("a"));
+        (uint8 v, bytes32 r, bytes32 s) = _signReceive(1000 ether, 0, validBefore, keccak256("a"));
         vm.warp(validBefore);
         vm.prank(user);
         vm.expectRevert(EIP3009V2.EIP3009_AuthorizationExpired.selector);
@@ -218,10 +223,65 @@ contract wTARITest is TestHelperOz5 {
 
         // One second earlier the same kind of authorization is still valid.
         vm.warp(validBefore - 1);
-        (v, r, s) = _signReceive(1000 ether, validBefore, keccak256("b"));
+        (v, r, s) = _signReceive(1000 ether, 0, validBefore, keccak256("b"));
         vm.prank(user);
         bridge.bridgeToTariWithAuthorization(OOTLE_ADDRESS, 1000 ether, 0, validBefore, keccak256("b"), v, r, s);
         assertEq(token.balanceOf(user), 2000 ether);
+    }
+
+    function test_authorization_not_yet_valid_at_valid_after() public {
+        vm.prank(safeOwner);
+        lowSafe.exec(address(controller), abi.encodeCall(wTARIController.mintLowAmount, (user, 3000 ether)));
+        uint256 validAfter = block.timestamp + 1 hours;
+        uint256 validBefore = validAfter + 1 hours;
+        bytes32 authNonce = keccak256("a");
+
+        (uint8 v, bytes32 r, bytes32 s) = _signReceive(1000 ether, validAfter, validBefore, authNonce);
+        vm.warp(validAfter);
+        vm.prank(user);
+        vm.expectRevert(EIP3009V2.EIP3009_AuthorizationNotYetValid.selector);
+        bridge.bridgeToTariWithAuthorization(OOTLE_ADDRESS, 1000 ether, validAfter, validBefore, authNonce, v, r, s);
+
+        vm.warp(validAfter + 1);
+        vm.prank(user);
+        bridge.bridgeToTariWithAuthorization(OOTLE_ADDRESS, 1000 ether, validAfter, validBefore, authNonce, v, r, s);
+        assertEq(token.balanceOf(user), 2000 ether);
+    }
+
+    function test_erc1271_wallet_authorizes_with_a_65_byte_signature() public {
+        ERC1271WalletMock wallet = new ERC1271WalletMock(user);
+        vm.prank(safeOwner);
+        lowSafe.exec(address(controller), abi.encodeCall(wTARIController.mintLowAmount, (address(wallet), 1000 ether)));
+        uint256 validBefore = block.timestamp + 1 hours;
+        bytes32 authNonce = keccak256("wallet");
+        bytes32 digest = keccak256(
+            abi.encodePacked(
+                "\x19\x01",
+                _domainSeparator(),
+                keccak256(
+                    abi.encode(
+                        token.TRANSFER_WITH_AUTHORIZATION_TYPEHASH(),
+                        address(wallet),
+                        admin,
+                        1000 ether,
+                        0,
+                        validBefore,
+                        authNonce
+                    )
+                )
+            )
+        );
+
+        // A key the wallet does not accept is refused.
+        (, uint256 otherKey) = makeAddrAndKey("other");
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(otherKey, digest);
+        vm.expectRevert(EIP3009V2.EIP3009_InvalidSignature.selector);
+        token.transferWithAuthorization(address(wallet), admin, 1000 ether, 0, validBefore, authNonce, v, r, s);
+
+        (v, r, s) = vm.sign(userKey, digest);
+        token.transferWithAuthorization(address(wallet), admin, 1000 ether, 0, validBefore, authNonce, v, r, s);
+        assertEq(token.balanceOf(admin), 1000 ether);
+        assertTrue(token.authorizationState(address(wallet), authNonce));
     }
 
     function test_mint_then_bridge_to_tari_emits_nonce_zero() public {
@@ -245,7 +305,7 @@ contract wTARITest is TestHelperOz5 {
 
         uint256 validBefore = block.timestamp + 1 hours;
         bytes32 authNonce = keccak256("auth-nonce");
-        (uint8 v, bytes32 r, bytes32 s) = _signReceive(3000 ether, validBefore, authNonce);
+        (uint8 v, bytes32 r, bytes32 s) = _signReceive(3000 ether, 0, validBefore, authNonce);
 
         vm.prank(user);
         vm.expectEmit(true, true, true, true, address(bridge));
@@ -257,6 +317,7 @@ contract wTARITest is TestHelperOz5 {
 
     function _signReceive(
         uint256 value,
+        uint256 validAfter,
         uint256 validBefore,
         bytes32 authNonce
     ) internal view returns (uint8, bytes32, bytes32) {
@@ -266,7 +327,7 @@ contract wTARITest is TestHelperOz5 {
                 user,
                 address(bridge),
                 value,
-                0,
+                validAfter,
                 validBefore,
                 authNonce
             )
@@ -279,7 +340,7 @@ contract wTARITest is TestHelperOz5 {
             keccak256(
                 abi.encode(
                     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
-                    keccak256("wTARI"),
+                    keccak256("WrappedTARI"),
                     keccak256("1"),
                     block.chainid,
                     address(token)

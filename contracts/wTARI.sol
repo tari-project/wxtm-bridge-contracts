@@ -22,7 +22,7 @@ contract wTARI is OFTUpgradeable, EIP3009V2, AccessControlUpgradeable {
     ) external initializer {
         __Ownable_init(_delegate);
         __OFT_init(_name, _symbol, _delegate);
-        __EIP712_init(_symbol, _version);
+        __EIP712_init(_name, _version);
         __AccessControl_init();
 
         _grantRole(DEFAULT_ADMIN_ROLE, _delegate);
