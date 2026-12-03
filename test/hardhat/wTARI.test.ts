@@ -875,7 +875,7 @@ describe('verify:wtari-package (offline)', function () {
         fs.writeFileSync(configFile, originalConfig)
     })
     const honest = () => {
-        const entry: { [key: string]: string | number } = { wXTM: '0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374' }
+        const entry: { [key: string]: string | number } = {}
         for (const name of WTARI_RECORD_NAMES) entry[name] = expected[name].address
         entry.wTARIBridgeStartBlock = 1234
         return entry
@@ -1201,11 +1201,10 @@ describe('typechain package deployments', function () {
         const base: WagmiAddress = getDeployments(8453).wXTM
         expect(base).to.equal(undefined)
 
-        // Base Sepolia keeps wXTM but has no wXTMBridge (the stale testnet bridge is no longer exported).
+        // Base Sepolia has wTARI only: its wXTM stack is not ours and is not exported.
+        // @ts-expect-error getDeployments(84532).wXTM is WagmiAddress | undefined.
         const baseSepoliaWxtm: WagmiAddress = getDeployments(84532).wXTM
-        expect(baseSepoliaWxtm).to.equal('0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374')
-        // @ts-expect-error getDeployments(84532).wXTMBridge is undefined.
-        const baseSepoliaBridge: WagmiAddress = getDeployments(84532).wXTMBridge
-        expect(baseSepoliaBridge).to.equal(undefined)
+        expect(baseSepoliaWxtm).to.equal(undefined)
+        expect(getDeployments(84532).wXTMController).to.equal(undefined)
     })
 })
