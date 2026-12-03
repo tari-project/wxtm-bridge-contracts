@@ -6,7 +6,7 @@ import { type DeployFunction } from 'hardhat-deploy/types'
 import { EndpointId, endpointIdToNetwork } from '@layerzerolabs/lz-definitions'
 import { getDeploymentAddressAndAbi } from '@layerzerolabs/lz-evm-sdk-v2'
 
-import { assertNotListedElsewhere, getAdmin } from '../../utils/admin'
+import { assertNotListedElsewhere, getAdmin, hasRole } from '../../utils/admin'
 import verify from '../../utils/verify'
 
 const contractName = 'wXTM'
@@ -24,9 +24,18 @@ const deploy: DeployFunction = async (hre) => {
     console.log(`Deployer: ${deployer}`)
     console.log(`Admin: ${admin}`)
 
+    // initializeV1 runs in the proxy constructor; never go on with a proxy that is not initialised to the admin, also
+    // on a rerun after a failed deploy (hardhat-deploy has saved the record by then).
+    const assertInitialised = async (address: string) => {
+        if (!(await hasRole(hre, address, ethers.constants.HashZero, admin))) {
+            throw new Error(`${contractName} proxy ${address} is not initialised: ${admin} lacks DEFAULT_ADMIN_ROLE`)
+        }
+    }
+
     // wXTM is never upgraded from this repo (contracts/wXTM.sol is the mainnet implementation's source, see README).
     const existing = await deployments.getOrNull(contractName)
     if (existing) {
+        await assertInitialised(existing.address)
         console.log(`wXTM already deployed at ${existing.address}; not touched`)
         return
     }
@@ -75,10 +84,7 @@ const deploy: DeployFunction = async (hre) => {
         },
     })
 
-    // initializeV1 runs in the proxy constructor; never go on with a proxy that is not initialised to the admin.
-    if (!(await deployments.read(contractName, 'hasRole', ethers.constants.HashZero, admin))) {
-        throw new Error(`${contractName} proxy ${proxy.address} is not initialised: ${admin} lacks DEFAULT_ADMIN_ROLE`)
-    }
+    await assertInitialised(proxy.address)
 
     console.log(
         `wXTM proxy contract deployed to network: ${hre.network.name}, address: ${proxy.address}, implementation: ${proxy.implementation}`
