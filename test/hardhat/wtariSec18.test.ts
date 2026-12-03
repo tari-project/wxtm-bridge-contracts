@@ -98,6 +98,13 @@ describe('wTARI SEC-18 proxy contracts', function () {
             await target.connect(await ethers.getSigner(admin)).unpause()
             expect(await target.paused()).to.equal(false)
         }
+        // The token is the stub at `user`, which is also both minters.
+        await ethers.provider.send('hardhat_setCode', [user, '0x600160005260206000f3'])
+        await controller.connect(await ethers.getSigner(user)).mintLowAmount(user, 1)
+        const receipt = await (
+            await bridge.bridgeToTari(addressFor('otl_esm_'), ethers.utils.parseEther('1000'))
+        ).wait()
+        expect(receipt.events.some((e: { event: string }) => e.event === 'TokensUnwrapped')).to.equal(true)
     })
 
     it('test_value_rejections_precede_token_calls_on_both_paths', async function () {

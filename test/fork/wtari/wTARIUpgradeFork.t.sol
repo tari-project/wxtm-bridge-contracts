@@ -144,6 +144,17 @@ contract wTARIUpgradeForkTest is Test {
         vm.prank(HIGH_MINTER);
         vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
         controller.mintHighAmount(user, 1000 ether);
+
+        // Unpausing restores both paths.
+        vm.startPrank(ADMIN);
+        bridge.unpause();
+        controller.unpause();
+        vm.stopPrank();
+        vm.prank(HIGH_MINTER);
+        controller.mintHighAmount(user, 1000 ether);
+        vm.prank(user);
+        bridge.bridgeToTari(TARI_ADDRESS, 1000 ether);
+        assertEq(IERC20(WTARI).balanceOf(user), 1000 ether);
     }
 
     function test_non_guardian_cannot_pause_and_guardian_cannot_unpause() public {

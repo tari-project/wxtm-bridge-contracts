@@ -13,6 +13,8 @@ import { IAccessControl } from "@openzeppelin/contracts/access/IAccessControl.so
 import { IERC1271 } from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import { Initializable } from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import { TransparentUpgradeableProxy } from "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
+import { ProxyAdmin } from "@openzeppelin/contracts/proxy/transparent/ProxyAdmin.sol";
+import { ITransparentUpgradeableProxy } from "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
 
 contract ReenteringERC1271Wallet {
     wTARIBridge private immutable bridge;
@@ -40,6 +42,8 @@ contract wTARITest is TestHelperOz5 {
     bytes32 private constant MINTER_ROLE = keccak256("MINTER_ROLE");
     bytes32 private constant LOW_MINTER_ROLE = keccak256("LOW_MINTER_ROLE");
     bytes32 private constant HIGH_MINTER_ROLE = keccak256("HIGH_MINTER_ROLE");
+    bytes32 private constant ERC1967_ADMIN_SLOT = 0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103;
+    bytes32 private constant INITIALIZABLE_SLOT = 0xf0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a00;
     string private constant OOTLE_ADDRESS =
         "otl_esm_1ute2uzn2h388r2yy49su2qz3tavwxzm25kpdmrdk5ev5tcyd94mw9u4wpf4tcnn34zz2jcw9qpg47k8rpd42tqka3km2vk29uzxj6as8vmecs";
 
@@ -405,6 +409,67 @@ contract wTARITest is TestHelperOz5 {
         bridge.bridgeToTariWithAuthorization(OOTLE_ADDRESS, 3000 ether, 0, validBefore, authNonce, v, r, s);
 
         assertEq(token.balanceOf(user), 0);
+    }
+
+    function test_rejects_zero_admin_or_invalid_guardian() public {
+        address eoa = makeAddr("eoa");
+        address delegated = makeAddr("delegated");
+        vm.etch(delegated, abi.encodePacked(hex"ef0100", address(token))); // EIP-7702 delegated EOA
+        // [admin, guardian]: zero admin; zero, EOA, delegated EOA, or admin-as-guardian.
+        address[2][5] memory cases = [
+            [address(0), address(guardian)],
+            [admin, address(0)],
+            [admin, eoa],
+            [admin, delegated],
+            [address(guardian), address(guardian)]
+        ];
+        address bridgeImplementation = address(new wTARIBridge("otl_esm_"));
+        address controllerImplementation = address(new wTARIController());
+        for (uint256 i = 0; i < cases.length; i++) {
+            // As in a real deploy, initialize runs in the proxy's constructor.
+            bytes memory init = abi.encodeCall(wTARIBridge.initialize, (address(token), cases[i][0], cases[i][1]));
+            vm.expectRevert(i == 0 ? wTARIBridge.ZeroAddress.selector : wTARIBridge.InvalidGuardian.selector);
+            new TransparentUpgradeableProxy(bridgeImplementation, admin, init);
+
+            init = abi.encodeCall(
+                wTARIController.initialize,
+                (address(token), address(lowSafe), address(highSafe), cases[i][0], cases[i][1], LOW_MINT_DAILY_LIMIT)
+            );
+            vm.expectRevert(i == 0 ? wTARIController.ZeroAddress.selector : wTARIController.InvalidGuardian.selector);
+            new TransparentUpgradeableProxy(controllerImplementation, admin, init);
+        }
+    }
+
+    function test_rejects_minter_as_guardian() public {
+        address implementation = address(new wTARIController());
+        // [low minter, high minter]: the guardian as either minter.
+        address[2][2] memory cases = [[address(guardian), address(highSafe)], [address(lowSafe), address(guardian)]];
+        for (uint256 i = 0; i < cases.length; i++) {
+            bytes memory init = abi.encodeCall(
+                wTARIController.initialize,
+                (address(token), cases[i][0], cases[i][1], admin, address(guardian), LOW_MINT_DAILY_LIMIT)
+            );
+            vm.expectRevert(wTARIController.InvalidGuardian.selector);
+            new TransparentUpgradeableProxy(implementation, admin, init);
+        }
+    }
+
+    function test_rejects_proxy_admin_as_guardian_on_upgrade() public {
+        // Live proxies at version 1, upgraded with initializeV2 naming their own ProxyAdmin as the guardian.
+        address[2] memory implementations = [address(new wTARIBridge("otl_esm_")), address(new wTARIController())];
+        bytes4[2] memory errors = [wTARIBridge.InvalidGuardian.selector, wTARIController.InvalidGuardian.selector];
+        for (uint256 i = 0; i < implementations.length; i++) {
+            address live = address(new TransparentUpgradeableProxy(implementations[i], admin, ""));
+            vm.store(live, INITIALIZABLE_SLOT, bytes32(uint256(1)));
+            ProxyAdmin proxyAdmin = ProxyAdmin(address(uint160(uint256(vm.load(live, ERC1967_ADMIN_SLOT)))));
+            bytes memory setup = i == 0
+                ? abi.encodeCall(wTARIBridge.initializeV2, (admin, address(proxyAdmin)))
+                : abi.encodeCall(wTARIController.initializeV2, (address(proxyAdmin)));
+
+            vm.prank(admin);
+            vm.expectRevert(errors[i]);
+            proxyAdmin.upgradeAndCall(ITransparentUpgradeableProxy(live), implementations[i], setup);
+        }
     }
 
     function test_bech32_mask_matches_the_alphabet() public {
