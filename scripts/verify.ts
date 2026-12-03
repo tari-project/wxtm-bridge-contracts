@@ -1,4 +1,5 @@
-import { run, network } from 'hardhat'
+import { network, run } from 'hardhat'
+
 import verify from '../utils/verify'
 
 const main = async () => {

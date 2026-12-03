@@ -1,0 +1,59 @@
+--- wXTM
++++ wTARI
+@@ -19,2 +19,3 @@
+-uint256 private constant MIN_TARGET_TARI_ADDRESS_LENGTH = 45;
+-uint256 private constant MAX_TARGET_TARI_ADDRESS_LENGTH = 443;
++uint256 private constant BECH32_CHARSET = 0x7ff7dfa0000000003fd000000000000;
++bytes32 private immutable OOTLE_PREFIX;
++uint256 private immutable OOTLE_HRP_LENGTH;
+@@ -24 +25,7 @@
+-constructor() {
++constructor(string memory hrp) {
++bytes memory prefix = bytes(hrp);
++if (keccak256(prefix) != keccak256("otl_") && keccak256(prefix) != keccak256("otl_esm_")) {
++revert InvalidTargetTariAddress();
++}
++OOTLE_PREFIX = bytes32(prefix);
++OOTLE_HRP_LENGTH = prefix.length;
+@@ -45,0 +53,5 @@
++modifier whenOperational() {
++if (_getInitializedVersion() < ACCESS_VERSION) revert InvalidInitialization();
++_requireNotPaused();
++_;
++}
+@@ -52 +64 @@
+-function bridgeToTari(string memory targetTariAddress, uint256 value) external whenNotPaused {
++function bridgeToTari(string memory targetTariAddress, uint256 value) external whenOperational {
+@@ -69 +81 @@
+-) external whenNotPaused {
++) external whenOperational {
+@@ -102,4 +114,4 @@
+-function _checkTargetTariAddress(string memory targetTariAddress) private pure {
+-bytes memory b = bytes(targetTariAddress);
+-if (b.length < MIN_TARGET_TARI_ADDRESS_LENGTH || b.length > MAX_TARGET_TARI_ADDRESS_LENGTH) {
+-revert InvalidTargetTariAddress();
++function ootleHrp() external view returns (string memory) {
++bytes memory hrp = new bytes(OOTLE_HRP_LENGTH);
++for (uint256 i = 0; i < hrp.length; i++) hrp[i] = OOTLE_PREFIX[i];
++return string(hrp);
+@@ -107,6 +119,14 @@
+-for (uint256 i = 0; i < b.length; i++) {
+-bytes1 c = b[i];
+-bool isBase58 = (c >= "1" && c <= "9") ||
+-(c >= "A" && c <= "Z" && c != "I" && c != "O") ||
+-(c >= "a" && c <= "z" && c != "l");
+-if (!isBase58) revert InvalidTargetTariAddress();
++function _checkTargetTariAddress(string memory targetTariAddress) private view {
++bytes memory b = bytes(targetTariAddress);
++uint256 prefixLength = OOTLE_HRP_LENGTH;
++if (b.length < prefixLength + 110 || b.length > prefixLength + 212) revert InvalidTargetTariAddress();
++uint256 words = b.length - prefixLength - 7;
++uint256 payloadBytes = (words * 5) / 8;
++if ((payloadBytes * 8 + 4) / 5 != words) revert InvalidTargetTariAddress();
++for (uint256 i = 0; i < prefixLength; i++) {
++if (b[i] != OOTLE_PREFIX[i]) revert InvalidTargetTariAddress();
++}
++if (b[prefixLength] != "1") revert InvalidTargetTariAddress();
++for (uint256 i = prefixLength + 1; i < b.length; i++) {
++uint256 c = uint8(b[i]);
++if (c >= 0x80 || (BECH32_CHARSET >> c) & 1 == 0) revert InvalidTargetTariAddress();

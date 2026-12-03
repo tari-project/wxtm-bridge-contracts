@@ -1,5 +1,5 @@
 [profile.default]
-solc-version = '0.8.22'
+solc = '0.8.22'
 src = 'contracts'
 out = 'out'
 test = 'test/foundry'
@@ -32,3 +32,7 @@ remappings = [
 
 [fuzz]
 runs = 1000
+
+# Explicit opt-in keeps the default contract suite independent of remote RPCs.
+[profile.wtari-fork]
+test = 'test/fork/wtari'

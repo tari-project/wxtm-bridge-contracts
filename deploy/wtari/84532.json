@@ -17,5 +17,7 @@
   "confirmations": 5,
   "referenceChainId": 11155111,
   "referenceRpcUrlEnv": "SEPOLIA_RPC_URL",
-  "bridgeStartBlock": 59577684
+  "bridgeStartBlock": 59577684,
+  "guardian": "0x0000000000000000000000000000000000000000",
+  "ootleHrp": "otl_esm_"
 }

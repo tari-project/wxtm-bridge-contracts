@@ -8,3 +8,6 @@ out/
 *.yaml
 *.lock
 package-lock.json
+
+# Immutable deployment records and original compiler inputs, retained verbatim for provenance.
+deployments/**/*.json

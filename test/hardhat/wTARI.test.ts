@@ -15,6 +15,7 @@ import {
     REFERENCE_SAFES,
     WTARI_RECORD_NAMES,
     WtariChainConfig,
+    checkSafes,
     checkWtariDeployment,
     creationTransaction,
     deployWtari,
@@ -30,6 +31,7 @@ import {
     withRedactedRpcUrls,
     wtariPackageProblems,
 } from '../../tasks/wtari'
+import { upgradeWtariCalldataAction } from '../../tasks/wtari-upgrade'
 import { safeFallbackHandlers, safeSingletons } from '../../utils/safe'
 import { WagmiAddress, getDeployments, getWtariChains } from '../../wxtm-bridge-contracts-typechain/deployments'
 
@@ -37,7 +39,7 @@ import { SAFE_SINGLETON, makeSafeProxy } from './safeMock'
 
 const ROOT = path.join(__dirname, '..', '..')
 const OOTLE_ADDRESS =
-    'otl_esm_1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqsqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq7v9kn6'
+    'otl_esm_1ute2uzn2h388r2yy49su2qz3tavwxzm25kpdmrdk5ev5tcyd94mw9u4wpf4tcnn34zz2jcw9qpg47k8rpd42tqka3km2vk29uzxj6as8vmecs'
 
 async function expectRejection(promise: Promise<unknown>, message: string) {
     let error: Error | undefined
@@ -154,6 +156,7 @@ describe('wTARI config files', function () {
             [999999, { ...testnet, production: true }, '"production" must be true exactly when referenceChainId is 1'],
             [999999, { ...mainnet, production: false }, '"production" must be true exactly when referenceChainId is 1'],
             [42161, { ...testnet, production: false }, 'chain 42161 is a mainnet, so "production" must be true'],
+            [999999, { ...testnet, ootleHrp: 'otl_' }, '"ootleHrp" must be otl_esm_'],
         ]
         for (const [chainId, bad, message] of cases) {
             const file = path.join(ROOT, 'deploy', 'wtari', `${chainId}.json`)
@@ -319,6 +322,8 @@ describe('deploy:wtari dry run', function () {
             mintLowSafe: lowSafe.address,
             mintHighSafe: highSafe.address,
             proxyAdminOwner: adminSafe.address,
+            guardian: await makeSafeProxy([(await ethers.getSigners())[4].address]),
+            ootleHrp: 'otl_esm_',
             confirmations: 1,
             referenceChainId: 31337,
             referenceRpcUrlEnv: 'UNUSED_RPC_URL',
@@ -337,7 +342,7 @@ describe('deploy:wtari dry run', function () {
             try {
                 await expectRejection(
                     deployWtari(hre, placeholder, endpoint.address, ethers.provider),
-                    'has no code on the target chain'
+                    'guardian must be a nonzero official Safe'
                 )
             } finally {
                 delete process.env[placeholder.network.rpcUrlEnv]
@@ -412,6 +417,54 @@ describe('deploy:wtari dry run', function () {
         )
     })
 
+    it('test_guardian_safe_checks_reject_owner_overlap_delegation_modules_and_guards', async function () {
+        const guardianOwner = (await ethers.getSigners())[4]
+        const reject = (guardian: string, message: string, deploying?: string) =>
+            expectRejection(checkSafes(ethers.provider, ethers.provider, { ...config, guardian }, deploying), message)
+        await reject(user.address, 'has no code')
+        await reject(
+            (await safeMockFactory.deploy(SAFE_SINGLETON, [guardianOwner.address], 1)).address,
+            'not an official SafeProxy'
+        )
+        for (const owner of [deployer.address, user.address, lowSafe.address, adminSafe.address]) {
+            await reject(await makeSafeProxy([owner]), 'plain-key owners with no overlap', deployer.address)
+        }
+        const delegated = (await ethers.getSigners())[6].address
+        await ethers.provider.send('hardhat_setCode', [delegated, `0xef0100${SAFE_SINGLETON.slice(2)}`])
+        try {
+            await reject(await makeSafeProxy([delegated]), 'plain-key owners with no overlap')
+        } finally {
+            await ethers.provider.send('hardhat_setCode', [delegated, '0x'])
+        }
+        const module = await makeSafe([guardianOwner.address], 1)
+        await module.addModule(user.address)
+        await reject(module.address, 'modules enabled')
+        for (const slot of ['guard_manager.guard.address', 'module_manager.module_guard.address']) {
+            const guarded = await makeSafeProxy([guardianOwner.address])
+            await setStorage(guarded, ethers.utils.id(slot), user.address)
+            await reject(guarded, 'guard set')
+        }
+    })
+
+    it('test_production_admin_requires_plain_owners_disjoint_from_mint_owners', async function () {
+        await expectRejection(
+            checkSafes(ethers.provider, ethers.provider, { ...config, production: true }),
+            'production proxyAdminOwner must have plain-key owners disjoint'
+        )
+        const signers = await ethers.getSigners()
+        const disjoint = await makeSafeProxy([signers[7].address, signers[8].address], 2)
+        await checkSafes(ethers.provider, ethers.provider, { ...config, production: true, proxyAdminOwner: disjoint })
+        const contractOwner = await makeSafeProxy([lowSafe.address, signers[7].address], 2)
+        await expectRejection(
+            checkSafes(ethers.provider, ethers.provider, {
+                ...config,
+                production: true,
+                proxyAdminOwner: contractOwner,
+            }),
+            'production proxyAdminOwner must have plain-key owners disjoint'
+        )
+    })
+
     it('refuses a production deploy without an explicit RPC before sending anything', async function () {
         const blockBefore = await ethers.provider.getBlockNumber()
         await expectRejection(
@@ -476,8 +529,66 @@ describe('deploy:wtari dry run', function () {
         await adminSafe.exec(pending?.to, pending?.data)
         await checkWtariDeployment(hre, config, ethers.provider, { expectedLzEndpoint: endpoint.address })
 
-        // A second run is a no-op with nothing pending.
-        expect(await deployWtari(hre, config, endpoint.address, ethers.provider)).to.equal(undefined)
+        // Existing records must never be treated as a fresh deployment.
+        await expectRejection(deployWtari(hre, config, endpoint.address, ethers.provider), 'already recorded')
+        await checkWtariDeployment(hre, config, ethers.provider, { expectedLzEndpoint: endpoint.address })
+    })
+
+    it('test_upgrade_check_records_only_verified_identity_bytecode_and_roles', async function () {
+        const { bridge, controller } = await contracts()
+        for (const [name, target] of [
+            ['wTARIBridge', bridge],
+            ['wTARIController', controller],
+        ] as const) {
+            const args = { chain: 31337, contract: name, check: true, deployImplementation: false }
+            const checkUpgrade = () => upgradeWtariCalldataAction(args, hre, config, ethers.provider)
+            const recordedImplementation = await deployments.get(`${name}_Implementation`)
+            await deployments.save(`${name}_Implementation`, {
+                ...recordedImplementation,
+                storageLayout: (await deployments.getExtendedArtifact(name)).storageLayout,
+            })
+            const record = await deployments.get(name)
+            const implementation = (await deployments.get(`${name}_Implementation`)).address
+            for (const [role, holder] of [
+                [ethers.constants.HashZero, adminSafe.address],
+                [ethers.utils.id('PAUSER_ROLE'), config.guardian],
+            ]) {
+                const snapshot = await ethers.provider.send('evm_snapshot', [])
+                try {
+                    await adminSafe.exec(
+                        target.address,
+                        target.interface.encodeFunctionData('revokeRole', [role, holder])
+                    )
+                    const roleName = role === ethers.constants.HashZero ? 'DEFAULT_ADMIN_ROLE' : 'PAUSER_ROLE'
+                    await expectRejection(
+                        checkUpgrade(),
+                        `${name}: no RoleGranted event for ${roleName} to ${holder.toLowerCase()}`
+                    )
+                    expect(await deployments.get(name)).to.deep.equal(record)
+                } finally {
+                    await ethers.provider.send('evm_revert', [snapshot])
+                }
+            }
+            const snapshot = await ethers.provider.send('evm_snapshot', [])
+            try {
+                await ethers.provider.send('hardhat_setCode', [implementation, '0x00'])
+                await expectRejection(checkUpgrade(), 'is not the compiled')
+                expect(await deployments.get(name)).to.deep.equal(record)
+            } finally {
+                await ethers.provider.send('evm_revert', [snapshot])
+            }
+            await deployments.save(name, { ...record, address: user.address })
+            await expectRejection(checkUpgrade(), 'original proxy identity differs')
+            await deployments.save(name, record)
+            if (name === 'wTARIBridge') {
+                await setStorage(bridge.address, 0, 1)
+                await expectRejection(checkUpgrade(), 'current nonce differs from burn history')
+                await setStorage(bridge.address, 0, 0)
+            }
+            await checkUpgrade()
+            expect((await deployments.get(name)).implementation).to.equal(implementation)
+            expect((await deployments.get(`${name}_Proxy`)).address).to.equal(target.address)
+        }
         await checkWtariDeployment(hre, config, ethers.provider, { expectedLzEndpoint: endpoint.address })
     })
 
@@ -497,7 +608,7 @@ describe('deploy:wtari dry run', function () {
         const impostor = await new ContractFactory(proxyArtifact.abi, proxyArtifact.bytecode, deployer).deploy(
             bridgeRecord.implementation,
             (await deployments.get('wTARIProxyAdmin')).address,
-            bridgeInterface.encodeFunctionData('initialize', [user.address])
+            bridgeInterface.encodeFunctionData('initialize', [user.address, adminSafe.address, config.guardian])
         )
         await deployments.save('wTARIBridge', { ...bridgeRecord, address: impostor.address })
         try {
@@ -561,10 +672,13 @@ describe('deploy:wtari dry run', function () {
         const { token, controller, bridge } = await contracts()
         await expectRejection(token.initialize('x', 'x', '1', user.address), 'InvalidInitialization')
         await expectRejection(
-            controller.initialize(user.address, user.address, user.address, user.address, 1),
+            controller.initialize(user.address, user.address, user.address, user.address, config.guardian, 1),
             'InvalidInitialization'
         )
-        await expectRejection(bridge.initialize(user.address), 'InvalidInitialization')
+        await expectRejection(
+            bridge.initialize(user.address, adminSafe.address, config.guardian),
+            'InvalidInitialization'
+        )
     })
 
     it('mints through the low Safe and burns via bridgeToTariWithAuthorization with nonce 0', async function () {
@@ -907,7 +1021,9 @@ describe('verify:wtari-package (offline)', function () {
             const problems = await wtariPackageProblems(hre, { '84532': json })
             expect(problems.join('\n')).to.include(problem)
         }
-        fs.writeFileSync(configFile, originalConfig)
+        const noStartBlock = JSON.parse(originalConfig)
+        delete noStartBlock.bridgeStartBlock
+        fs.writeFileSync(configFile, JSON.stringify(noStartBlock))
         try {
             const problems = await wtariPackageProblems(hre, { '84532': honest() })
             expect(problems).to.deep.equal(['chain 84532: deploy/wtari/84532.json has no bridgeStartBlock'])

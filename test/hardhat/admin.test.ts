@@ -84,7 +84,7 @@ describe('admin from named config', function () {
             guardSlot,
             ethers.utils.hexZeroPad(safe, 32),
         ])
-        const notASafe = (await (await hre.ethers.getContractFactory('wTARIBridge')).deploy()).address
+        const notASafe = (await (await hre.ethers.getContractFactory('wTARIBridge')).deploy('otl_esm_')).address
         for (const [guardian, reason] of [
             [owner.address, /no code|not an official SafeProxy/], // a key
             [delegated, /not an official SafeProxy/], // an EIP-7702 delegated key

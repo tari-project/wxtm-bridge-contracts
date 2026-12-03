@@ -1,0 +1,41 @@
+--- wXTM
++++ wTARI
+@@ -7,0 +8 @@
++error LowMintDailyLimitExceeded();
+@@ -10,0 +12 @@
++event LowMintDailyLimitSet(uint256 limit);
+@@ -16,0 +19,3 @@
++uint256 public lowMintDailyLimit;
++uint256 public lowMintWindow;
++uint256 public lowMintedInWindow;
+@@ -33 +38,2 @@
+-address guardian
++address guardian,
++uint256 _lowMintDailyLimit
+@@ -40,0 +47,2 @@
++lowMintDailyLimit = _lowMintDailyLimit;
++emit LowMintDailyLimitSet(_lowMintDailyLimit);
+@@ -45,0 +54,5 @@
++modifier whenOperational() {
++if (_getInitializedVersion() < PAUSER_VERSION) revert InvalidInitialization();
++_requireNotPaused();
++_;
++}
+@@ -52 +65,5 @@
+-function mintLowAmount(address to, uint256 amount) external onlyRole(LOW_MINTER_ROLE) whenNotPaused {
++function setLowMintDailyLimit(uint256 limit) external onlyRole(DEFAULT_ADMIN_ROLE) {
++lowMintDailyLimit = limit;
++emit LowMintDailyLimitSet(limit);
++}
++function mintLowAmount(address to, uint256 amount) external onlyRole(LOW_MINTER_ROLE) whenOperational {
+@@ -53,0 +71,7 @@
++uint256 window = block.timestamp / 1 days;
++if (window != lowMintWindow) {
++lowMintWindow = window;
++lowMintedInWindow = 0;
++}
++if (lowMintedInWindow + amount > lowMintDailyLimit) revert LowMintDailyLimitExceeded();
++lowMintedInWindow += amount;
+@@ -56 +80 @@
+-function mintHighAmount(address to, uint256 amount) external onlyRole(HIGH_MINTER_ROLE) whenNotPaused {
++function mintHighAmount(address to, uint256 amount) external onlyRole(HIGH_MINTER_ROLE) whenOperational {
