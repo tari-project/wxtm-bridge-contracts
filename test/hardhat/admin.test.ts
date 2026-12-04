@@ -111,22 +111,23 @@ describe('admin from named config', function () {
     })
 
     it("checks the guardian against the network's own minters, and fails without them", async function () {
-        // As on sepolia-testnet: one address is both minters (and the admin there).
-        const sepoliaMinter = '0x226F0e896a78A1848e4Fa25ce901108F0d61c7f3'
-        const ownedBySepoliaMinter = await makeSafeProxy([sepoliaMinter])
+        // One address as both minters.
+        const minter = '0x6666666666666666666666666666666666666666'
+        const ownedByMinter = await makeSafeProxy([minter])
         const errorOf = (minters?: (string | undefined)[]) =>
-            guardianError(hreWithGuardian(ownedBySepoliaMinter, undefined, minters))
-        expect(await errorOf([sepoliaMinter, sepoliaMinter])).to.match(/may be the admin, a minter/)
+            guardianError(hreWithGuardian(ownedByMinter, undefined, minters))
+        expect(await errorOf([minter, minter])).to.match(/may be the admin, a minter/)
         expect(await errorOf()).to.equal(undefined) // with mainnet's minters it is accepted
         // The guardian itself configured as a minter.
-        expect(await errorOf([ownedBySepoliaMinter, HIGH_MINTER])).to.match(/may be the admin, a minter/)
+        expect(await errorOf([ownedByMinter, HIGH_MINTER])).to.match(/may be the admin, a minter/)
         expect(await errorOf([undefined, undefined])).to.match(
             /No minters for network "hardhat": set namedAccounts\.lowMinter/
         )
     })
 
     describe('wXTM and package deployments for the chain', function () {
-        const SEPOLIA_WXTM = '0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374'
+        // The package's mainnet entries.
+        const MAINNET_WXTM = '0xfD36fA88bb3feA8D1264fc89d70723b6a2B56958'
         const hreWith = (chainId: string, records: { [name: string]: string }) =>
             ({
                 network: { name: 'some-network' },
@@ -143,23 +144,23 @@ describe('admin from named config', function () {
         const failure = (hre: never, name: 'wXTMBridge' | 'wXTMController') => refusalOf(chainDeployments(hre, name))
 
         it('refuses a fresh deploy over a contract the package lists for the chain', async function () {
-            const error = await failure(hreWith('11155111', {}), 'wXTMBridge')
+            const error = await failure(hreWith('1', {}), 'wXTMBridge')
             expect(error?.message).to.match(
-                /wXTMBridge for chain 11155111 is listed at 0x4F31.*Import its records \(wXTMBridge.json, wXTMBridge_Implementation.json, wXTMBridge_Proxy.json\)/
+                /wXTMBridge for chain 1 is listed at 0x810b.*Import its records \(wXTMBridge.json, wXTMBridge_Implementation.json, wXTMBridge_Proxy.json\)/
             )
         })
 
         it('refuses a fresh wXTM deploy on a chain the package lists it for', async function () {
-            const error = await refusalOf(assertNotListedElsewhere(hreWith('11155111', {}), 'wXTM'))
-            expect(error?.message).to.match(/wXTM for chain 11155111 is listed at 0xcBe7.*Import its records/)
+            const error = await refusalOf(assertNotListedElsewhere(hreWith('1', {}), 'wXTM'))
+            expect(error?.message).to.match(/wXTM for chain 1 is listed at 0xfD36.*Import its records/)
             expect(await refusalOf(assertNotListedElsewhere(hreWith('31337', {}), 'wXTM'))).to.be.undefined
         })
 
         it("uses the chain's own wXTM when the contract has a local record", async function () {
-            const { wXTM } = await chainDeployments(hreWith('11155111', { wXTMBridge: '0x01' }), 'wXTMBridge')
-            expect(wXTM).to.equal(SEPOLIA_WXTM)
-            const local = hreWith('11155111', { wXTMBridge: '0x01', wXTM: SEPOLIA_WXTM.toLowerCase() })
-            expect((await chainDeployments(local, 'wXTMBridge')).wXTM).to.equal(SEPOLIA_WXTM.toLowerCase())
+            const { wXTM } = await chainDeployments(hreWith('1', { wXTMBridge: '0x01' }), 'wXTMBridge')
+            expect(wXTM).to.equal(MAINNET_WXTM)
+            const local = hreWith('1', { wXTMBridge: '0x01', wXTM: MAINNET_WXTM.toLowerCase() })
+            expect((await chainDeployments(local, 'wXTMBridge')).wXTM).to.equal(MAINNET_WXTM.toLowerCase())
         })
 
         it('uses the local wXTM on a chain the package does not list (first deploy, or hardhat)', async function () {
@@ -169,8 +170,8 @@ describe('admin from named config', function () {
 
         it('refuses a local wXTM that differs from the package', async function () {
             const records = { wXTMBridge: '0x01', wXTM: '0x4444444444444444444444444444444444444444' }
-            const error = await failure(hreWith('11155111', records), 'wXTMBridge')
-            expect(error?.message).to.match(/is 0x4444.* in deployments\/some-network but 0xcBe7.*reconcile/)
+            const error = await failure(hreWith('1', records), 'wXTMBridge')
+            expect(error?.message).to.match(/is 0x4444.* in deployments\/some-network but 0xfD36.*reconcile/)
         })
 
         it('refuses a chain without wXTM', async function () {

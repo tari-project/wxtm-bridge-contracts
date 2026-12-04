@@ -130,16 +130,19 @@ const config: HardhatUserConfig & { etherscan: { apiKey?: string } } = {
             'sepolia-testnet': '0x554498c7f1751942D7714aee6Fec976bf4BB72bB', // dev proposer key, alias/eth-signing-key
         },
         // Guardian Safe holding PAUSER_ROLE on wXTMBridge and wXTMController (see utils/admin.ts). No default and
-        // no entries until the owner creates the Safe per chain: wXTMBridge/wXTMController deploys refuse to run.
-        guardian: {},
+        // no entry until the owner creates the Safe on that chain: wXTMBridge/wXTMController deploys refuse to run.
+        guardian: {
+            // Dev guardian Safe, 1 of 3 wxtm-dev-safe-signer KMS keys (infra scripts/dev-safe/safes.json "guardian").
+            'sepolia-testnet': '0xA37f087C223b4c00ef5b752C6BDBEb7E927BfB8B',
+        },
         // wXTMController low and high minters (see utils/admin.ts getMinters). No default.
         lowMinter: {
             mainnet: '0x7cC835597EADFa3C5A5d9f0B90c0491C289B8Eee',
-            'sepolia-testnet': '0x226F0e896a78A1848e4Fa25ce901108F0d61c7f3',
+            'sepolia-testnet': '0x6776eBB11d9d698F1B2A1DF8e89Aa4C08EB30c54', // dev small-mint Safe
         },
         highMinter: {
             mainnet: '0xFa2459708A9549C371963a3fCd239dd614E8D52C',
-            'sepolia-testnet': '0x226F0e896a78A1848e4Fa25ce901108F0d61c7f3',
+            'sepolia-testnet': '0x64fa0cE14B9718fAF62648ab574970A3611D609f', // dev large-mint Safe
         },
     },
 }

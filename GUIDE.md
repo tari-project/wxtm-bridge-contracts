@@ -27,6 +27,57 @@ confirm the same commit, init-code hash, CREATE2 factory/salt and implementation
 implementation has the compiled code (the task refuses otherwise); and that the admin and the guardian Safe (its
 owners and threshold) match the published addresses. Only then sign.
 
+#### **Redeploy wXTM on Sepolia (SEC-65, dev only)**
+
+The Sepolia stack in `deployments/sepolia-testnet-legacy` is retired: its token and controller are upgraded only by a
+key we no longer hold. Its records are kept there for reference; no script reads that folder as a network (it has no
+`.chainId`). `deployments/sepolia-testnet` holds no records, and the package lists no Sepolia entry, so the deploy
+scripts deploy fresh proxies. `hardhat.config.ts` sets the Sepolia admin (dev proposer key `0x5544…72bB`), guardian
+(dev guardian Safe `0xA37f…fB8B`, 1 of 3) and minters (dev small-mint Safe `0x6776…0c54`, large-mint Safe
+`0x64fa…609f`).
+
+1. The dev guardian Safe exists on Sepolia (infra `docs/SAFE_SIGNERS.md`, SEC-65). The controller and bridge deploys
+   refuse to run without it.
+2. From a clean environment (README, "Toolchain and deploy environment"), with `SEPOLIA_RPC_URL`, `ETHERSCAN_API_KEY`,
+   `AWS_PROFILE=tari-dev-sso`, `AWS_REGION=eu-north-1` and `KMS_KEY_ID` set to the deployer, a funded dev KMS key.
+   The deployer must not be one of the `wxtm-dev-safe-signer` keys (the guardian's owners: `getGuardian` refuses it).
+   Deploy in this order, never with `--reset`:
+
+   ```bash
+   npx hardhat lz:deploy --networks sepolia-testnet --tags wXTM
+   npx hardhat lz:deploy --networks sepolia-testnet --tags wXTMController
+   npx hardhat lz:deploy --networks sepolia-testnet --tags wXTMBridge
+   ```
+
+   Each prints the proxy and implementation and verifies the implementation on Etherscan. If verification failed,
+   rerun it with `npx hardhat verify --network sepolia-testnet <implementation> [constructor args]` (wXTM's one
+   argument is the LayerZero endpoint `0x6EDCE65403992e310A62460808c4b910D972f10f`). A rerun of a deploy only checks
+   what is already recorded.
+
+3. The admin grants the token's minter role to the controller, the only role the initialisers do not set. Sign with
+   the dev proposer key, e.g. with the infra repo's `scripts/dev-safe/dev-safe.mjs send` (see its header):
+
+   ```bash
+   cast calldata 'grantRole(bytes32,address)' $(cast keccak MINTER_ROLE) <wXTMController>   # to <wXTM>
+   ```
+
+4. On-chain checks, with `export ETH_RPC_URL=<sepolia rpc url>`:
+   - `cast call <c> 'paused()(bool)'` is `false` for the controller and the bridge.
+   - `cast call <c> 'hasRole(bytes32,address)(bool)' <role> <account>`: the admin holds `DEFAULT_ADMIN_ROLE`
+     (`0x00…00`) on wXTM, the controller and the bridge; the guardian holds `$(cast keccak PAUSER_ROLE)` on the
+     controller and the bridge; the small-mint Safe holds only `$(cast keccak LOW_MINTER_ROLE)` and the large-mint
+     Safe only `$(cast keccak HIGH_MINTER_ROLE)` on the controller; the controller holds `$(cast keccak MINTER_ROLE)`
+     on wXTM. The deployer (unless it is the admin) and `0x226F0e896a78A1848e4Fa25ce901108F0d61c7f3` hold none of
+     these anywhere.
+   - `cast logs --address <c> --from-block <deploy block> 'RoleGranted(bytes32,address,address)'` on each of the
+     three lists only the grants above, so the controller is wXTM's only minter.
+   - Every ProxyAdmin is owned by the admin: `cast call $(cast admin <proxy>) 'owner()(address)'` for each of the
+     three proxies, and `wXTM`'s `owner()` is the admin.
+   - The infra repo's `scripts/check-controller-roles.sh` against the new controller, with the addresses above.
+5. Commit the new `deployments/sepolia-testnet` records, then `npm run export-deployments-sepolia` and commit the
+   package's `deployments.json` (its mainnet entries must not change). Release the package and repoint dev (SEC-65
+   phase 2).
+
 #### **Verify**
 
 `npx hardhat run scripts/verify.ts --network sepolia-testnet`
@@ -66,8 +117,10 @@ Base Sepolia: 84532
 
 ### **Deployments**
 
-Proxy (wXTM): 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374
-Bridge: none. The earlier testnet bridge 0x52610316B50238d0f6259691762179A3d8E87908 is retired: it has no deployment record and is not in the package.
+Sepolia: none recorded until the SEC-65 redeploy above. The retired stack (records in
+`deployments/sepolia-testnet-legacy`): wXTM 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374, wXTMController
+0x31999d652476b9e2ef4DEbA560CD39b9Af1AccA5, wXTMBridge 0x4F31d7FC63FdBcfC119F9A0C0549150B00C356e8 (start block 9010652).
+The earlier testnet bridge 0x52610316B50238d0f6259691762179A3d8E87908 is retired: it has no deployment record and is not in the package.
 
 ### **Using Interactions Scripts**
 
