@@ -30,8 +30,8 @@ owners and threshold) match the published addresses. Only then sign.
 #### **Redeploy wXTM on Sepolia (SEC-65, dev only)**
 
 The Sepolia stack in `deployments/sepolia-testnet-legacy` is retired: its token and controller are upgraded only by a
-key we no longer hold. Its records are kept there for reference; no script reads that folder as a network (it has no
-`.chainId`). `deployments/sepolia-testnet` holds no records, and the package lists no Sepolia entry, so the deploy
+key we no longer hold. Its records are kept there for reference; no deploy or export script treats that folder as a network (it has
+no `.chainId`), and only the storage-layout test still reads it (upgrade compatibility of the old implementations). `deployments/sepolia-testnet` holds no records, and the package lists no Sepolia entry, so the deploy
 scripts deploy fresh proxies. `hardhat.config.ts` sets the Sepolia admin (dev proposer key `0x5544…72bB`), guardian
 (dev guardian Safe `0xA37f…fB8B`, 1 of 3) and minters (dev small-mint Safe `0x6776…0c54`, large-mint Safe
 `0x64fa…609f`).
@@ -52,7 +52,9 @@ scripts deploy fresh proxies. `hardhat.config.ts` sets the Sepolia admin (dev pr
    Each prints the proxy and implementation and verifies the implementation on Etherscan. If verification failed,
    rerun it with `npx hardhat verify --network sepolia-testnet <implementation> [constructor args]` (wXTM's one
    argument is the LayerZero endpoint `0x6EDCE65403992e310A62460808c4b910D972f10f`). A rerun of a deploy only checks
-   what is already recorded.
+   what is already recorded. The three proxies share one new `DefaultProxyAdmin`, deployed by the wXTM step with the
+   wXTM salt and owner `0x5544…72bB` (computed `0x290766fA7cb1f2E382bca986BBd37a355A63a0a7`), not the retired
+   bridge's `0x9955F709…71Bf` (bridge salt); the `cast admin <proxy>` checks below confirm which one each proxy uses.
 
 3. The admin grants the token's minter role to the controller, the only role the initialisers do not set. Sign with
    the dev proposer key, e.g. with the infra repo's `scripts/dev-safe/dev-safe.mjs send` (see its header):

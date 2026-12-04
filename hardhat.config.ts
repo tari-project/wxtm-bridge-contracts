@@ -126,7 +126,7 @@ const config: HardhatUserConfig & { etherscan: { apiKey?: string } } = {
         // not listed here cannot be deployed to.
         admin: {
             mainnet: '0xe178b64Acf345A48a5a9FD34CA4F8d9cbA864fCB', // alias/admin-key, prod backend account
-            // Testnets: the current DefaultProxyAdmin owners (deployments/<network>/DefaultProxyAdmin.json).
+            // Testnets: the DefaultProxyAdmin owner the deploy scripts set (deployments/<network>/DefaultProxyAdmin.json).
             'sepolia-testnet': '0x554498c7f1751942D7714aee6Fec976bf4BB72bB', // dev proposer key, alias/eth-signing-key
         },
         // Guardian Safe holding PAUSER_ROLE on wXTMBridge and wXTMController (see utils/admin.ts). No default and

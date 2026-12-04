@@ -22,7 +22,7 @@ export type DeployedChain = DeployedChains
 const allDeployments = deployments as { [chainId: string]: { [name: string]: string | number } | undefined }
 
 // Chains with the full wXTM set (wXTM, wXTMBridge, wXTMController).
-export type WxtmChain = 1 | 11155111
+export type WxtmChain = 1
 
 // wXTM chains keep the required wXTM fields; any other chain id (e.g. 8453, or one from getWtariChains) may lack them.
 export function getDeployments(chainId: WxtmChain): Deployments
