@@ -48,8 +48,9 @@ interface IwXTMBridge {
     ) external;
 }
 
-// The hardcoded Sepolia addresses below are the retired stack (deployments/sepolia-testnet-legacy), which keys we
-// no longer hold administer. Point them at deployments/sepolia-testnet before using a script on Sepolia.
+// The hardcoded Sepolia addresses below are the SEC-65 stack (deployments/sepolia-testnet). Its admin is the dev admin
+// Safe, so the admin-only scripts (SetMinter, SetPeer) revert from a PRIVATE_KEY account: send those calls through
+// the infra repo's `dev-safe.mjs exec admin` instead.
 
 /** @dev Grants minter roles to specified addresses */
 contract SetMinter is Script {
@@ -60,8 +61,8 @@ contract SetMinter is Script {
     function run() external {
         uint256 deployerKey = vm.envUint("PRIVATE_KEY");
 
-        address proxyAddress = 0x31999d652476b9e2ef4DEbA560CD39b9Af1AccA5;
-        address controller = 0x8aead919E7716a0840cB84495fA1AC76e04f7845;
+        address proxyAddress = 0x311967e953927A5db78832819Ec8eb8f09999128;
+        address controller = 0x64fa0cE14B9718fAF62648ab574970A3611D609f; // dev large-mint Safe
 
         vm.startBroadcast(deployerKey);
 
@@ -77,7 +78,7 @@ contract CallProxy is Script {
     function run() external {
         uint256 deployerKey = vm.envUint("PRIVATE_KEY");
 
-        address proxyAddress = 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374;
+        address proxyAddress = 0x680E2DAe47cD59980aEeD18b2e8F4A195A6b3704;
         // address wXTMBridge = 0x0774838a6Bf49D1125b3426d87D8F831607B1e0A;
 
         vm.startBroadcast(deployerKey);
@@ -98,7 +99,7 @@ contract SetPeer is Script {
     function run() external {
         uint256 deployerKey = vm.envUint("PRIVATE_KEY");
 
-        address proxyAddress = 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374;
+        address proxyAddress = 0x680E2DAe47cD59980aEeD18b2e8F4A195A6b3704;
         IwXTM proxy = IwXTM(proxyAddress);
 
         uint32 eid = 40161; // Sepolia
@@ -106,7 +107,7 @@ contract SetPeer is Script {
 
         vm.startBroadcast(deployerKey);
 
-        proxy.setPeer(eid, bytes32(uint256(uint160(0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374))));
+        proxy.setPeer(eid, bytes32(uint256(uint160(0x680E2DAe47cD59980aEeD18b2e8F4A195A6b3704))));
 
         vm.stopBroadcast();
     }
@@ -119,7 +120,7 @@ contract SendTokens is Script {
     function run() external {
         uint256 deployerKey = vm.envUint("PRIVATE_KEY");
 
-        address proxyAddress = 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374;
+        address proxyAddress = 0x680E2DAe47cD59980aEeD18b2e8F4A195A6b3704;
         IwXTM proxy = IwXTM(proxyAddress);
 
         uint256 wXTMToSend = 0.1 ether;
@@ -155,8 +156,8 @@ contract ExecWithAuth is Script {
     function run() external {
         uint256 deployerKey = vm.envUint("PRIVATE_KEY");
 
-        // address wXTMAddress = 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374; // Sepolia wXTM
-        // address bridgeAddress = 0x4F31d7FC63FdBcfC119F9A0C0549150B00C356e8; // Sepolia wXTMBridge
+        // address wXTMAddress = 0x680E2DAe47cD59980aEeD18b2e8F4A195A6b3704; // Sepolia wXTM
+        // address bridgeAddress = 0x54677B9F0EbFFB1531B52D83fE50a1F6Cb50dC83; // Sepolia wXTMBridge
 
         address wXTMAddress = 0xfD36fA88bb3feA8D1264fc89d70723b6a2B56958; // Mainnet wXTM
         address bridgeAddress = 0x810be828EFA687667B289C488A57a7B48Fb4523E; // Mainnet wXTMBridge

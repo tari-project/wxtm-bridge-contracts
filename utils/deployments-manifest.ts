@@ -157,7 +157,7 @@ export async function updateManifestEntry<T>(
                 )
             }
             current[chainId] = entry
-            writeFileAtomic(file, JSON.stringify(current, null, 2))
+            writeFileAtomic(file, `${JSON.stringify(current, null, 2)}\n`)
         },
         options
     )

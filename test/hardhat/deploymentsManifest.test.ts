@@ -83,6 +83,8 @@ describe('export-deployments manifest writes', function () {
         const previous = readManifest<{ a: number }>(file)['8453']
         // Another export of 8453 finishes first.
         await updateManifestEntry(file, '8453', previous, { a: 2 })
+        // Prettier's format for the committed file, so an export does not fail lint.
+        expect(fs.readFileSync(file, 'utf8')).to.equal('{\n  "8453": {\n    "a": 2\n  }\n}\n')
         let error: Error | undefined
         try {
             await updateManifestEntry(file, '8453', previous, { a: 3 })
