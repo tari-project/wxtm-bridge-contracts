@@ -52,9 +52,10 @@ scripts deploy fresh proxies. `hardhat.config.ts` sets the Sepolia admin (dev pr
    Each prints the proxy and implementation and verifies the implementation on Etherscan. If verification failed,
    rerun it with `npx hardhat verify --network sepolia-testnet <implementation> [constructor args]` (wXTM's one
    argument is the LayerZero endpoint `0x6EDCE65403992e310A62460808c4b910D972f10f`). A rerun of a deploy only checks
-   what is already recorded. The three proxies share one new `DefaultProxyAdmin`, deployed by the wXTM step with the
-   wXTM salt and owner `0x5544…72bB` (computed `0x290766fA7cb1f2E382bca986BBd37a355A63a0a7`), not the retired
-   bridge's `0x9955F709…71Bf` (bridge salt); the `cast admin <proxy>` checks below confirm which one each proxy uses.
+   what is already recorded. Each proxy gets the ProxyAdmin at its own salt's CREATE2 address (owner `0x5544…72bB`): wXTM
+   `0x290766fA7cb1f2E382bca986BBd37a355A63a0a7` and the controller `0x3f7874d2D3352A35e284a73d395837877EE15269`
+   (both new), the bridge `0x9955F709e17c7476904CaF3229061db938CE71Bf` (reused: it also still controls the retired
+   bridge). The `DefaultProxyAdmin` record names only the last one saved; the `cast admin <proxy>` checks confirm each.
 
 3. The admin grants the token's minter role to the controller, the only role the initialisers do not set. Sign with
    the dev proposer key, e.g. with the infra repo's `scripts/dev-safe/dev-safe.mjs send` (see its header):
