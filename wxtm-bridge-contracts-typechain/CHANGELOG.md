@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- **Sepolia (11155111) has no wXTM entries until the SEC-65 redeploy is exported.** Removed: `wXTM`, `wXTMController`, `wXTMBridge`, their proxies and implementations, and `DefaultProxyAdmin`. That stack is retired: its token and controller are upgraded only by a key we no longer hold (SEC-49, SEC-65). The release that ships the redeploy (SEC-65 phase 2) adds the new Sepolia addresses back.
+- **`WxtmChain` no longer includes 11155111.** It is now `1`. `getDeployments(11155111)` returns `Partial<Deployments>`, with `wXTM`, `wXTMBridge` and `wXTMController` undefined, until phase 2 restores both.
+
 ## 0.3.0
 
 Built and published by `.github/workflows/npm-publish.yml` (renamed from `publish.yml`) from the tag `@tari-project/wxtm-bridge-contracts@v0.3.0`, with npm provenance. This is a minor bump because the release breaks consumers, so `^0.2.x` ranges do not pick it up.

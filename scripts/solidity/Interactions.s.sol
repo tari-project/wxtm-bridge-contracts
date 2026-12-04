@@ -48,6 +48,9 @@ interface IwXTMBridge {
     ) external;
 }
 
+// The hardcoded Sepolia addresses below are the retired stack (deployments/sepolia-testnet-legacy), which keys we
+// no longer hold administer. Point them at deployments/sepolia-testnet before using a script on Sepolia.
+
 /** @dev Grants minter roles to specified addresses */
 contract SetMinter is Script {
     bytes32 private constant MINTER_ROLE = keccak256("MINTER_ROLE");

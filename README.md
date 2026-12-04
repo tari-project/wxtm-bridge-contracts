@@ -34,8 +34,8 @@ href="https://docs.layerzero.network/v2/developers/evm/technical-reference/dvn-a
   `deployments/mainnet/solcInputs/<solcInputHash>.json` reproduces its bytecode, metadata hash included, and
   `test/hardhat/wXTM.test.ts` fails if either file drifts from it. Do not edit them: a wXTM change is an upgrade. The
   repo builds them against its own OpenZeppelin and LayerZero package versions, so local wXTM artifacts differ from
-  the deployed bytecode; only the recorded solc input reproduces it. Sepolia and Base Sepolia wXTM run an older test
-  build (`initializeV7`).
+  the deployed bytecode; only the recorded solc input reproduces it. Base Sepolia wXTM and the retired Sepolia wXTM
+  (`deployments/sepolia-testnet-legacy`) run an older test build (`initializeV7`).
 - wTARI has its own EIP-3009 extension (`contracts/extensions/EIP3009V2.sol`) and is no longer a renamed wXTM.
 - `test/hardhat/storageLayout.test.ts` checks the current wXTM and wTARI tokens, bridges and controllers against
   the storage layout of every recorded `<name>_Implementation.json`. Both upgrade calldata commands refuse an
