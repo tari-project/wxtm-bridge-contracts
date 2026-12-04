@@ -82,7 +82,7 @@ address to match the current fresh deployment's CREATE2 address. `check:wtari` a
 to deployment records, and the exporter uses that check for changed address sets. An in-place upgrade therefore
 can't unblock the release, so SEC-66 redeploys Base Sepolia wTARI from the current source
 ([GUIDE.md](GUIDE.md), "Redeploy wTARI on Base Sepolia"). The package has no 84532 entry until that stack is
-deployed and exported; once it is, `verify:wtari-package` passes with the new 84532 entry and the block is resolved.
+deployed and exported (it shares the old stack's `wTARIProxyAdmin` `0x0CcfA16…4b8F`, which is not retired); once it is, `verify:wtari-package` passes with the new 84532 entry and the block is resolved.
 Don't publish 0.3.0 before then: `verify:wtari-package` passes without any 84532 entry too, and 0.3.0 must ship
 the new Base Sepolia addresses. `deploy:wtari` refuses to send a transaction on a chain with existing wTARI
 deployment or package records.

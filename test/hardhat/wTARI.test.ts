@@ -8,11 +8,13 @@ import { expect } from 'chai'
 import { Contract, ContractFactory } from 'ethers'
 import hre, { deployments, ethers } from 'hardhat'
 import { traverseMultipleDirectory } from 'hardhat-deploy/dist/src/utils'
+import ProxyAdmin from 'hardhat-deploy/extendedArtifacts/ProxyAdmin.json'
 
 import { networkForChain } from '../../scripts/wtari'
 import {
     MIN_CREATION_CONFIRMATIONS,
     REFERENCE_SAFES,
+    SALTS,
     WTARI_RECORD_NAMES,
     WtariChainConfig,
     checkSafes,
@@ -485,6 +487,73 @@ describe('deploy:wtari dry run', function () {
             deployWtari(hre, { ...config, referenceChainId: 1 }, endpoint.address, ethers.provider),
             'Reference provider is not on chain 1'
         )
+    })
+
+    it('reuses an existing wTARIProxyAdmin only from its proven record, at its address and owned by the admin', async function () {
+        const snapshot = await ethers.provider.send('evm_snapshot', [])
+        // An earlier stack's ProxyAdmin: same salt and owner, so the same CREATE2 address, another deployer.
+        const oldDeployer = (await ethers.getSigners())[9]
+        try {
+            await deployments.deploy('wTARIProxyAdmin', {
+                from: oldDeployer.address,
+                contract: ProxyAdmin,
+                args: [adminSafe.address],
+                deterministicDeployment: SALTS.wTARI,
+            })
+            const record = await deployments.get('wTARIProxyAdmin')
+            const refused = async (message: string) => {
+                const block = await ethers.provider.getBlockNumber()
+                await expectRejection(deployWtari(hre, config, endpoint.address, ethers.provider), message)
+                expect(await ethers.provider.getBlockNumber()).to.equal(block)
+                expect(Object.keys(await deployments.all()).filter((name) => name.startsWith('wTARI'))).to.deep.equal(
+                    (await deployments.getOrNull('wTARIProxyAdmin')) ? ['wTARIProxyAdmin'] : []
+                )
+            }
+
+            await deployments.delete('wTARIProxyAdmin')
+            await refused(`wTARIProxyAdmin ${record.address} already exists on chain: copy its deployment record`)
+
+            await deployments.save('wTARIProxyAdmin', { ...record, address: user.address })
+            await refused(`wTARIProxyAdmin: record address ${user.address} is not the expected CREATE2 address`)
+
+            const otherTx = (await user.sendTransaction({ to: user.address })).hash
+            await deployments.save('wTARIProxyAdmin', { ...record, transactionHash: otherTx })
+            await refused(`wTARIProxyAdmin: transaction ${otherTx} did not create ${record.address}`)
+
+            await deployments.save('wTARIProxyAdmin', record)
+            await setStorage(record.address, 0, user.address)
+            await refused(`wTARIProxyAdmin ${record.address}: owner ${user.address} is not proxyAdminOwner`)
+            await setStorage(record.address, 0, adminSafe.address)
+
+            const pending = await deployWtari(hre, config, endpoint.address, ethers.provider)
+            expect((await deployments.get('wTARIProxyAdmin')).transactionHash).to.equal(record.transactionHash)
+            // The old deployer is checked like the new one: it must hold nothing on the new stack.
+            const preGrant = await checkWtariDeployment(hre, config, ethers.provider, {
+                expectedLzEndpoint: endpoint.address,
+                preGrant: true,
+            })
+            expect(preGrant.pendingSafeTransaction).to.deep.equal(pending)
+            const { controller } = await contracts()
+            await adminSafe.exec(
+                controller.address,
+                controller.interface.encodeFunctionData('grantRole', [
+                    ethers.utils.id('PAUSER_ROLE'),
+                    oldDeployer.address,
+                ])
+            )
+            await expectRejection(
+                checkWtariDeployment(hre, config, ethers.provider, {
+                    expectedLzEndpoint: endpoint.address,
+                    preGrant: true,
+                }),
+                `deployer ${oldDeployer.address} holds wTARIController PAUSER_ROLE`
+            )
+        } finally {
+            await ethers.provider.send('evm_revert', [snapshot])
+            for (const name of Object.keys(await deployments.all())) {
+                if (name.startsWith('wTARI')) await deployments.delete(name)
+            }
+        }
     })
 
     it('deploys with the Safe in control and leaves one pending Safe transaction', async function () {

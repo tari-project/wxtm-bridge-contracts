@@ -379,7 +379,8 @@ export async function deployWtari(
     referenceProvider: providers.Provider
 ): Promise<SafeTransaction | undefined> {
     const recorded = Object.keys(await hre.deployments.all()).filter((name) => name.startsWith('wTARI'))
-    if (recorded.length > 0)
+    // Only the shared ProxyAdmin may already be recorded (assertProxyAdminReusable).
+    if (recorded.some((name) => name !== PROXY_ADMIN_NAME))
         throw new Error(`wTARI chain already recorded (${recorded.join(', ')}); use upgrade-calldata:wtari`)
     assertGuardianConfigured(config)
     assertProductionRpc(config)
@@ -394,6 +395,7 @@ export async function deployWtari(
     const { deployer } = await hre.getNamedAccounts()
     await checkSafes(provider, referenceProvider, config, deployer)
     await checkHasCode(provider, 'LayerZero endpoint', lzEndpoint)
+    await assertProxyAdminReusable(hre, config, lzEndpoint)
 
     console.log(`Network: ${hre.network.name}`)
     console.log(`Deployer: ${deployer}`)
@@ -452,6 +454,41 @@ export async function deployWtari(
     // Only the Safe holds wTARI admin, so only the Safe can let the controller mint.
     if (await read('wTARI', 'hasRole', MINTER_ROLE, controller.address)) return undefined
     return minterGrantTransaction(token.address, controller.address)
+}
+
+/**
+ * wTARIProxyAdmin's CREATE2 address depends only on the wTARI salt and proxyAdminOwner, so a redeploy with the same
+ * owner lands on the existing ProxyAdmin (Base Sepolia, SEC-66). hardhat-deploy would reuse it without a creation
+ * transaction, which check:wtari then cannot prove, so before anything is sent its record must be present, at the
+ * CREATE2 address, owned by proxyAdminOwner and with a proven creation transaction.
+ */
+async function assertProxyAdminReusable(hre: HardhatRuntimeEnvironment, config: WtariChainConfig, lzEndpoint: string) {
+    const expected = (await expectedWtariCreations(hre, config, lzEndpoint))[PROXY_ADMIN_NAME]
+    const provider = hre.ethers.provider
+    const record = await hre.deployments.getOrNull(PROXY_ADMIN_NAME)
+    const hasCode = (await provider.getCode(expected.address)) !== '0x'
+    if (!record) {
+        if (hasCode) {
+            throw new Error(
+                `${PROXY_ADMIN_NAME} ${expected.address} already exists on chain: copy its deployment record (with its ` +
+                    `creation transaction) to deployments/${hre.network.name} first`
+            )
+        }
+        return
+    }
+    if (record.address.toLowerCase() !== expected.address.toLowerCase()) {
+        throw new Error(
+            `${PROXY_ADMIN_NAME}: record address ${record.address} is not the expected CREATE2 address ${expected.address}`
+        )
+    }
+    if (!hasCode) throw new Error(`${PROXY_ADMIN_NAME} ${expected.address} is recorded but has no code`)
+    const owner: string = await new Contract(expected.address, ProxyAdmin.abi, provider).owner()
+    if (owner.toLowerCase() !== config.proxyAdminOwner.toLowerCase()) {
+        throw new Error(
+            `${PROXY_ADMIN_NAME} ${expected.address}: owner ${owner} is not proxyAdminOwner ${config.proxyAdminOwner}`
+        )
+    }
+    await creationTransaction(provider, PROXY_ADMIN_NAME, record.transactionHash, expected)
 }
 
 /**

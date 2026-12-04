@@ -94,6 +94,12 @@ the admin (dev admin Safe `0x7dC6…eE47`, 2 of 3) and minters (dev small-mint S
 `wtari-dev-guardian` KMS keys, which own no other Safe, so the guardian rules in `tasks/wtari.ts` accept it), and has
 no `bridgeStartBlock` until step 4.
 
+Both stacks share `wTARIProxyAdmin` `0x0CcfA16ADF63323972116f1363Ecb99439A74b8F`: its CREATE2 address depends only
+on the wTARI salt and its owner, and the owner is the same admin Safe. It is not retired; it stays the admin of the
+old proxies and becomes the admin of the new ones. `deploy:wtari` reuses it only from its record, at that address,
+owned by the admin Safe and with its proven creation transaction (`0xb3ae6474…0866`, deployer `0x4B64…6ec1`, which
+the checks then also require to hold nothing on the new stack), and refuses before sending anything otherwise.
+
 1. The guardian Safe exists on Base Sepolia: `dev-safe.mjs create wtari-guardian` and `check-safe.sh` (infra
    `docs/SAFE_SIGNERS.md`, SEC-66). The deploy refuses to run without it.
 2. From a clean environment (README, "Toolchain and deploy environment"), with `BASE_SEPOLIA_RPC_URL`,
@@ -101,13 +107,17 @@ no `bridgeStartBlock` until step 4.
    to a throwaway deployer (`KMS_KEY_ID` and `PRIVATE_KEY` unset). Generate it for this deploy and discard it
    afterwards: it gets no role, and it must not be a dev KMS key or own any dev Safe (the deploy refuses a guardian owner). Fund its
    first address with Base Sepolia ETH with a margin: hardhat's default priority fee, not the near-zero base fee, sets
-   the cost (the SEC-65 Sepolia deploy cost about 0.03 ETH), so send at least 0.05. Then, never with `--reset`:
+   the cost (the SEC-65 Sepolia deploy cost about 0.03 ETH), so send at least 0.05. Then copy the shared ProxyAdmin's
+   record into the network folder (hardhat-deploy only reads a folder with a `.chainId`) and deploy, never with
+   `--reset`:
 
    ```bash
+   cp deployments/base-sepolia-testnet-legacy/wTARIProxyAdmin.json deployments/base-sepolia-testnet/
+   printf 84532 > deployments/base-sepolia-testnet/.chainId
    npm run deploy:wtari -- --chain 84532
    ```
 
-   It deploys wTARI, the controller, the bridge and `wTARIProxyAdmin` at their CREATE2 addresses (writing
+   It deploys wTARI, the controller and the bridge at their CREATE2 addresses, reuses `wTARIProxyAdmin` (writing
    `deployments/base-sepolia-testnet`), waits until the blocks are finalized, runs the full check in pre-grant mode,
    prints the pending admin Safe transaction (wTARI `grantRole(MINTER_ROLE, controller)`) and verifies the contracts
    on Etherscan. If verification failed, rerun `npm run verify:wtari -- --chain 84532`.
@@ -136,9 +146,11 @@ no `bridgeStartBlock` until step 4.
    - `wTARIProxyAdmin` is the admin of all three proxies and is owned by the admin Safe:
      `cast admin <proxy>` for each, then `cast call <wTARIProxyAdmin> 'owner()(address)'`; wTARI's `owner()` is the
      admin Safe.
-   - The old stack is untouched: `cast implementation <old proxy>` and `cast admin <old proxy>` for the three old
-     proxies under Deployments below still match the records in `deployments/base-sepolia-testnet-legacy`.
-6. Commit the new `deployments/base-sepolia-testnet` records, then `npm run export-deployments-base-sepolia` and
+   - The old proxies are untouched: `cast implementation <old proxy>` for the three old proxies under Deployments
+     below still matches the records in `deployments/base-sepolia-testnet-legacy`, and `cast admin <old proxy>` is
+     still the shared `wTARIProxyAdmin`.
+6. Commit the new `deployments/base-sepolia-testnet` records (with the copied `wTARIProxyAdmin.json` and
+   `.chainId`), then `npm run export-deployments-base-sepolia` and
    commit the package's `deployments.json` (only its 84532 entry may change). `npm run verify:wtari-package` must
    pass. Copy `deployments/wtari-review-checklist.md` to `deployments/base-sepolia-testnet/` and fill it in. List the
    new 84532 entries in the CHANGELOG under 0.3.0, then release the package and repoint dev (SEC-66 phase 2).
@@ -189,7 +201,8 @@ wXTMController 0x31999d652476b9e2ef4DEbA560CD39b9Af1AccA5, wXTMBridge 0x4F31d7FC
 block 9010652).
 The first Base Sepolia wTARI stack, replaced by SEC-66 (records in `deployments/base-sepolia-testnet-legacy`): wTARI
 0x6602DF44Fbe038E0aaB2Ad7994Fc4e3e160E544E, wTARIController 0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452, wTARIBridge
-0x8b21F505d9c0CeAb12A3a72Df4f808BaE9ef4F1a (start block 59577684), wTARIProxyAdmin 0x0CcfA16ADF63323972116f1363Ecb99439A74b8F.
+0x8b21F505d9c0CeAb12A3a72Df4f808BaE9ef4F1a (start block 59577684). Its wTARIProxyAdmin
+0x0CcfA16ADF63323972116f1363Ecb99439A74b8F is not retired: the SEC-66 stack shares it.
 The earlier testnet bridge 0x52610316B50238d0f6259691762179A3d8E87908 is retired: it has no deployment record and is not in the package.
 
 ### **Using Interactions Scripts**
