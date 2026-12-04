@@ -28,6 +28,7 @@ import {
     readWtariConfig,
     referenceProviderFor,
     sameRuntimeCode,
+    validOriginalProxyInitializers,
     withRedactedRpcUrls,
 } from './wtari'
 import { INITIALIZABLE_SLOT } from './wxtm'
@@ -91,6 +92,9 @@ async function assertWtariProxyIdentity(hre: HardhatRuntimeEnvironment, name: Na
     )
         throw new Error(`${name}: proxy bytecode differs`)
     const token = (await hre.deployments.get('wTARI')).address
+    if (typeof original.args[2] !== 'string' || ethers.utils.hexDataLength(original.args[2]) < 36) {
+        throw new Error(`${name}: original proxy initializer differs`)
+    }
     // Both initializer signatures put the token address in the first ABI word.
     const [originalToken] = ethers.utils.defaultAbiCoder.decode(
         ['address'],
@@ -99,6 +103,9 @@ async function assertWtariProxyIdentity(hre: HardhatRuntimeEnvironment, name: Na
     const pointer = await slotAddress(hre, record.address, name === 'wTARIBridge' ? '0x1' : '0x0')
     if (pointer.toLowerCase() !== originalToken.toLowerCase() || token.toLowerCase() !== originalToken.toLowerCase())
         throw new Error(`${name}: token pointer differs from original token proxy`)
+    if (!validOriginalProxyInitializers(name, config, token).includes(original.args[2].toLowerCase())) {
+        throw new Error(`${name}: original proxy initializer differs`)
+    }
     if (name === 'wTARIBridge') {
         if (config.bridgeStartBlock !== undefined && config.bridgeStartBlock !== creation.blockNumber) {
             throw new Error(
@@ -264,7 +271,7 @@ export async function upgradeWtariCalldataAction(
     )
         throw new Error(`${name}: guardian or guardian owner overlaps implementation deployer`)
     const verifiedDeployment = { ...deployment, storageLayout: artifact.storageLayout }
-    if (args.deployImplementation && candidate && !savedCandidate) {
+    if (!args.check && candidate && !savedCandidate) {
         await hre.deployments.save(name, {
             ...proxy,
             linkedData: {
@@ -273,7 +280,7 @@ export async function upgradeWtariCalldataAction(
             },
         })
     }
-    if (args.deployImplementation && candidate) await hre.deployments.delete(pendingName)
+    if (!args.check && (args.deployImplementation || staged)) await hre.deployments.delete(pendingName)
     if (args.check) {
         if (running.toLowerCase() !== implementation.toLowerCase())
             throw new Error(`${name}: implementation or initialization version differs`)
