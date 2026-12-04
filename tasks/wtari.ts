@@ -81,8 +81,11 @@ const IMPLEMENTATION_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a92
 const EVENTS = new ethers.utils.Interface([
     'event RoleGranted(bytes32 indexed role, address indexed account, address indexed sender)',
     'event RoleRevoked(bytes32 indexed role, address indexed account, address indexed sender)',
+    'event RoleAdminChanged(bytes32 indexed role, bytes32 indexed previousAdminRole, bytes32 indexed newAdminRole)',
     'event PeerSet(uint32 eid, bytes32 peer)',
     'event EnforcedOptionSet(tuple(uint32 eid, uint16 msgType, bytes options)[] _enforcedOptions)',
+    'event Upgraded(address indexed implementation)',
+    'event AdminChanged(address previousAdmin, address newAdmin)',
     'event Transfer(address indexed from, address indexed to, uint256 value)',
 ])
 // Many RPCs cap eth_getLogs ranges, so logs are fetched in chunks, halved on a range/size error.
@@ -271,6 +274,49 @@ export function initializeArgs(config: WtariChainConfig, tokenAddress: string) {
         ],
         wTARIBridge: [tokenAddress, config.proxyAdminOwner, config.guardian],
     }
+}
+
+/** Allowed original TransparentUpgradeableProxy initialize() calldata (pre-SEC-18 or SEC-18) for `name`. */
+export function validOriginalProxyInitializers(
+    name: 'wTARIController' | 'wTARIBridge',
+    config: WtariChainConfig,
+    tokenAddress: string
+): string[] {
+    const hasGuardian =
+        ethers.utils.isAddress(config.guardian ?? '') && config.guardian !== ethers.constants.AddressZero
+    if (name === 'wTARIBridge') {
+        const legacy = new ethers.utils.Interface(['function initialize(address)']).encodeFunctionData('initialize', [
+            tokenAddress,
+        ])
+        const initializers = [legacy]
+        if (hasGuardian) {
+            initializers.push(
+                new ethers.utils.Interface(['function initialize(address,address,address)']).encodeFunctionData(
+                    'initialize',
+                    initializeArgs(config, tokenAddress).wTARIBridge
+                )
+            )
+        }
+        return initializers.map((data) => data.toLowerCase())
+    }
+    const legacy = new ethers.utils.Interface([
+        'function initialize(address,address,address,address,uint256)',
+    ]).encodeFunctionData('initialize', [
+        tokenAddress,
+        config.mintLowSafe,
+        config.mintHighSafe,
+        config.proxyAdminOwner,
+        ethers.utils.parseEther(config.lowMintDailyLimit),
+    ])
+    const initializers = [legacy]
+    if (hasGuardian) {
+        initializers.push(
+            new ethers.utils.Interface([
+                'function initialize(address,address,address,address,address,uint256)',
+            ]).encodeFunctionData('initialize', initializeArgs(config, tokenAddress).wTARIController)
+        )
+    }
+    return initializers.map((data) => data.toLowerCase())
 }
 
 /** The pending grantRole(MINTER_ROLE, controller) transaction the proxyAdminOwner Safe must execute. */
@@ -718,6 +764,26 @@ export function proxyCreationCode(args: unknown[]) {
 // Defined in utils/deployments-manifest.ts (Node builtins only) so the publish workflow's check job can use it.
 export { WTARI_RECORD_NAMES }
 
+async function readWtariRecord(hre: HardhatRuntimeEnvironment, config: WtariChainConfig, record: string) {
+    if (hre.network.name === config.network.name) return hre.deployments.getOrNull(record)
+    const file = path.join(hre.config.paths.deployments, config.network.name, `${record}.json`)
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+}
+
+function isValidProxyTuple(args: unknown): args is [string, string, string] {
+    return (
+        Array.isArray(args) &&
+        args.length === 3 &&
+        typeof args[0] === 'string' &&
+        ethers.utils.isAddress(args[0]) &&
+        args[0] !== ethers.constants.AddressZero &&
+        typeof args[1] === 'string' &&
+        ethers.utils.isAddress(args[1]) &&
+        typeof args[2] === 'string' &&
+        ethers.utils.isHexString(args[2])
+    )
+}
+
 /** Every wTARI deployment record's CREATE2 address, recomputed from compiled code, salts and config. */
 export async function expectedWtariCreations(
     hre: HardhatRuntimeEnvironment,
@@ -763,16 +829,11 @@ export async function expectedWtariCreations(
     )
     // An upgrade changes implementation creation code, never the original proxy creation calldata.
     const preservedProxy = async (name: 'wTARIController' | 'wTARIBridge', fresh: ExpectedCreation) => {
-        const local = hre.network.name === config.network.name
-        const read = async (record: string) => {
-            if (local) return hre.deployments.getOrNull(record)
-            const file = path.join(hre.config.paths.deployments, config.network.name, `${record}.json`)
-            return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
-        }
-        const deployed = await read(name)
+        const deployed = await readWtariRecord(hre, config, name)
         if (!deployed?.linkedData?.wtari?.upgraded) return fresh
-        const original = await read(`${name}_Proxy`)
+        const original = await readWtariRecord(hre, config, `${name}_Proxy`)
         if (!original?.args) throw new Error(`${name}: original proxy creation args missing`)
+        if (!isValidProxyTuple(original.args)) throw new Error(`${name}: invalid original proxy creation args`)
         return create2(SALTS[name], proxyCreationCode(original.args))
     }
     const controllerProxy = await preservedProxy('wTARIController', controller)
@@ -789,6 +850,33 @@ export async function expectedWtariCreations(
         wTARIBridge_Proxy: bridgeProxy,
         wTARIBridge_Implementation: bridgeImplementation,
     }
+}
+
+async function upgradedWtariProxyProblems(
+    hre: HardhatRuntimeEnvironment,
+    config: WtariChainConfig,
+    expected: Awaited<ReturnType<typeof expectedWtariCreations>>
+) {
+    const problems: string[] = []
+    const validAdmin = expected[PROXY_ADMIN_NAME].address.toLowerCase()
+    for (const name of ['wTARIController', 'wTARIBridge'] as const) {
+        const deployed = await readWtariRecord(hre, config, name)
+        if (!deployed?.linkedData?.wtari?.upgraded) continue
+        const original = await readWtariRecord(hre, config, `${name}_Proxy`)
+        if (!isValidProxyTuple(original?.args)) {
+            problems.push(`${name}: invalid original proxy creation args`)
+            continue
+        }
+        const [, proxyAdmin, initData] = original.args
+        if (proxyAdmin.toLowerCase() !== validAdmin) {
+            problems.push(`${name}: original ProxyAdmin ${proxyAdmin} is not ${expected[PROXY_ADMIN_NAME].address}`)
+        }
+        const allowedInits = validOriginalProxyInitializers(name, config, expected.wTARI.address)
+        if (!allowedInits.includes(initData.toLowerCase())) {
+            problems.push(`${name}: original proxy initializer does not match config and wTARI proxy`)
+        }
+    }
+    return problems
 }
 
 /** Name of the state variable with AST id `id`, searched through the build's source ASTs. */
@@ -850,6 +938,7 @@ export async function checkWtariDeployment(
         throw new Error(`CREATE2 factory ${CREATE2_FACTORY} does not have the deterministic-deployment-proxy code`)
     }
     const expected = await expectedWtariCreations(hre, config, expectedLzEndpoint)
+    failures.push(...(await upgradedWtariProxyProblems(hre, config, expected)))
     for (const [name, creation] of Object.entries(expected)) {
         const record = await get(name)
         if (record.address.toLowerCase() !== creation.address.toLowerCase()) {
@@ -905,6 +994,14 @@ export async function checkWtariDeployment(
         }
         if ((await provider.getCode(account)) === '0x') {
             failures.push(`${name}: ${ROLE_NAMES[role]} holder ${account} has no code`)
+        }
+    }
+    for (const [name, contract] of Object.entries(roleContracts)) {
+        for (const role of Object.keys(ROLE_NAMES)) {
+            const roleAdmin: string = await contract.getRoleAdmin(role)
+            if (roleAdmin !== DEFAULT_ADMIN_ROLE) {
+                failures.push(`${name}: ${ROLE_NAMES[role]} role admin ${roleAdmin} is not DEFAULT_ADMIN_ROLE`)
+            }
         }
     }
 
@@ -982,10 +1079,18 @@ export async function checkWtariDeployment(
         if (value !== ethers.constants.AddressZero) failures.push(`wTARI: ${getter} is set to ${value}`)
     }
 
-    // Two scans in total: role / peer / enforced-option events of both contracts, and wTARI mints.
+    // Two scans in total: role / peer / enforced-option / proxy-upgrade events of all three contracts, and wTARI mints.
     const fromBlock = Math.min(tokenCreation.blockNumber, controllerCreation.blockNumber, bridgeCreation.blockNumber)
     const eventTopics = [
-        ['RoleGranted', 'RoleRevoked', 'PeerSet', 'EnforcedOptionSet'].map((n) => EVENTS.getEventTopic(n)),
+        [
+            'RoleGranted',
+            'RoleRevoked',
+            'RoleAdminChanged',
+            'PeerSet',
+            'EnforcedOptionSet',
+            'Upgraded',
+            'AdminChanged',
+        ].map((n) => EVENTS.getEventTopic(n)),
     ]
     const eventLogs = await fetchLogs(
         provider,
@@ -993,14 +1098,16 @@ export async function checkWtariDeployment(
         fromBlock,
         eventTopics
     )
-    const eventsOf = (address: string) =>
-        eventLogs
-            .filter((log) => log.address.toLowerCase() === address.toLowerCase())
-            .map((log) => EVENTS.parseLog(log))
+    eventLogs.sort(
+        (a, b) => a.blockNumber - b.blockNumber || a.transactionIndex - b.transactionIndex || a.logIndex - b.logIndex
+    )
+    const logsOf = (address: string) => eventLogs.filter((log) => log.address.toLowerCase() === address.toLowerCase())
+    const eventsOf = (address: string) => logsOf(address).map((log) => EVENTS.parseLog(log))
     const tokenEvents = eventsOf(token.address)
     const controllerEvents = eventsOf(controller.address)
+    const bridgeEvents = eventsOf(bridge.address)
     for (const [name, events] of [
-        ['wTARIBridge', eventsOf(bridge.address)],
+        ['wTARIBridge', bridgeEvents],
         ['wTARI', tokenEvents],
         ['wTARIController', controllerEvents],
     ] as const) {
@@ -1008,6 +1115,63 @@ export async function checkWtariDeployment(
             .filter(([contract]) => contract === name)
             .map(([, role, account]): [string, string] => [role, account])
         failures.push(...compareRoleHolders(name, events, roles))
+        for (const event of events) {
+            if (event.name === 'RoleAdminChanged') {
+                failures.push(`${name}: RoleAdminChanged emitted for ${ROLE_NAMES[event.args.role] ?? event.args.role}`)
+            }
+        }
+    }
+    const adminSafeAddress = config.proxyAdminOwner.toLowerCase()
+    const postCreationUpgradeLogs: { name: string; log: providers.Log }[] = []
+    for (const [name, address] of [
+        ['wTARI', token.address],
+        ['wTARIController', controller.address],
+        ['wTARIBridge', bridge.address],
+    ] as const) {
+        const proxyRecord = await get(`${name}_Proxy`)
+        const creationHash = proxyRecord.transactionHash?.toLowerCase()
+        const postCreation = logsOf(address).filter((log) => log.transactionHash.toLowerCase() !== creationHash)
+        const upgrades: ethers.utils.LogDescription[] = []
+        for (const log of postCreation) {
+            const parsed = EVENTS.parseLog(log)
+            if (parsed.name === 'AdminChanged') {
+                failures.push(
+                    `${name}: AdminChanged emitted after proxy creation in transaction ${log.transactionHash}`
+                )
+            }
+            if (parsed.name === 'Upgraded') {
+                postCreationUpgradeLogs.push({ name, log })
+                upgrades.push(parsed)
+            }
+        }
+        if ((name === 'wTARIController' || name === 'wTARIBridge') && (await get(name)).linkedData?.wtari?.upgraded) {
+            const initialLogic = Array.isArray(proxyRecord.args) ? String(proxyRecord.args[0]).toLowerCase() : ''
+            const expectedImpl = expected[`${name}_Implementation`].address.toLowerCase()
+            const lastUpgrade = upgrades[upgrades.length - 1]
+            if (initialLogic !== expectedImpl && lastUpgrade?.args.implementation.toLowerCase() !== expectedImpl) {
+                failures.push(
+                    `${name}: upgraded proxy was not upgraded to ${expected[`${name}_Implementation`].address} by proxyAdminOwner`
+                )
+            }
+        }
+    }
+    if (postCreationUpgradeLogs.length > 0) {
+        const upgradeHashes = [...new Set(postCreationUpgradeLogs.map(({ log }) => log.transactionHash))]
+        const upgradeReceipts = new Map(
+            (await fetchReceipts(provider, upgradeHashes)).map((receipt) => [receipt.transactionHash, receipt])
+        )
+        for (const { name, log } of postCreationUpgradeLogs) {
+            const receipt = upgradeReceipts.get(log.transactionHash)
+            const safeExecuted = receipt?.logs.some(
+                (entry) =>
+                    entry.address.toLowerCase() === adminSafeAddress && entry.topics[0] === SAFE_EXECUTION_SUCCESS
+            )
+            if (!safeExecuted) {
+                failures.push(
+                    `${name}: upgrade in transaction ${log.transactionHash} was not part of a proxyAdminOwner Safe execution`
+                )
+            }
+        }
     }
     const minterGrants = tokenEvents.filter((e) => e.name === 'RoleGranted' && e.args.role === MINTER_ROLE)
     if (minterGrants.length !== (minterGranted ? 1 : 0)) {
@@ -1372,11 +1536,20 @@ export async function wtariPackageProblems(
             continue
         }
         const config = readWtariConfig(Number(chainId))
-        const expected = await expectedWtariCreations(
-            hre,
-            config,
-            officialLzEndpoint(config.network.eid, Number(chainId))
-        )
+        let expected: Awaited<ReturnType<typeof expectedWtariCreations>>
+        try {
+            expected = await expectedWtariCreations(
+                hre,
+                config,
+                officialLzEndpoint(config.network.eid, Number(chainId))
+            )
+        } catch (e) {
+            problems.push(`chain ${chainId}: ${(e as Error).message}`)
+            continue
+        }
+        for (const problem of await upgradedWtariProxyProblems(hre, config, expected)) {
+            problems.push(`chain ${chainId}: ${problem}`)
+        }
         const wanted = [...WTARI_RECORD_NAMES, 'wTARIBridgeStartBlock']
         for (const key of keys) {
             if (!wanted.includes(key)) problems.push(`chain ${chainId}: unexpected key ${key}`)
