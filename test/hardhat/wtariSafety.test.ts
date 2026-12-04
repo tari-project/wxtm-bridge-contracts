@@ -6,9 +6,12 @@ import hre, { ethers } from 'hardhat'
 import { deployWtari, readWtariConfig } from '../../tasks/wtari'
 
 describe('wTARI transaction preconditions', function () {
-    it('test_chain_configs_pin_hrp_and_explicit_zero_guardian', function () {
+    it('test_chain_configs_pin_hrp_and_guardian', function () {
         expect(readWtariConfig(84532)).to.include({ guardian: ethers.constants.AddressZero, ootleHrp: 'otl_esm_' })
-        expect(readWtariConfig(8453)).to.include({ guardian: ethers.constants.AddressZero, ootleHrp: 'otl_' })
+        expect(readWtariConfig(8453)).to.include({
+            guardian: '0xfE32cBd55C9772D01c8Eeabc67b87D354c04bfdD',
+            ootleHrp: 'otl_',
+        })
     })
 
     it('test_zero_guardian_rejected_before_provider_access', async function () {
