@@ -48,6 +48,8 @@ const networks: NetworksUserConfig = {
     'sepolia-testnet': {
         eid: EndpointId.SEPOLIA_V2_TESTNET,
         url: process.env.SEPOLIA_RPC_URL || 'https://1rpc.io/sepolia',
+        // The SEC-65 redeploy uses a throwaway MNEMONIC deployer (GUIDE.md).
+        accounts,
         kmsKeyId: process.env.KMS_KEY_ID,
     },
     'base-sepolia-testnet': {
@@ -127,7 +129,8 @@ const config: HardhatUserConfig & { etherscan: { apiKey?: string } } = {
         admin: {
             mainnet: '0xe178b64Acf345A48a5a9FD34CA4F8d9cbA864fCB', // alias/admin-key, prod backend account
             // Testnets: the DefaultProxyAdmin owner the deploy scripts set (deployments/<network>/DefaultProxyAdmin.json).
-            'sepolia-testnet': '0x554498c7f1751942D7714aee6Fec976bf4BB72bB', // dev proposer key, alias/eth-signing-key
+            // Dev admin Safe, 2 of 3 wxtm-dev-safe-signer KMS keys (infra scripts/dev-safe/safes.json "admin").
+            'sepolia-testnet': '0x7dC62F92f5D722BE995309Eb34A9BFF2eC25eE47',
         },
         // Guardian Safe holding PAUSER_ROLE on wXTMBridge and wXTMController (see utils/admin.ts). No default and
         // no entry until the owner creates the Safe on that chain: wXTMBridge/wXTMController deploys refuse to run.

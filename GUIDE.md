@@ -32,16 +32,17 @@ owners and threshold) match the published addresses. Only then sign.
 The Sepolia stack in `deployments/sepolia-testnet-legacy` is retired: its token and controller are upgraded only by a
 key we no longer hold. Its records are kept there for reference; no deploy or export script treats that folder as a network (it has
 no `.chainId`), and only the storage-layout test still reads it (upgrade compatibility of the old implementations). `deployments/sepolia-testnet` holds no records, and the package lists no Sepolia entry, so the deploy
-scripts deploy fresh proxies. `hardhat.config.ts` sets the Sepolia admin (dev proposer key `0x5544…72bB`), guardian
+scripts deploy fresh proxies. `hardhat.config.ts` sets the Sepolia admin (dev admin Safe `0x7dC6…eE47`, 2 of 3), guardian
 (dev guardian Safe `0xA37f…fB8B`, 1 of 3) and minters (dev small-mint Safe `0x6776…0c54`, large-mint Safe
 `0x64fa…609f`).
 
-1. The dev guardian Safe exists on Sepolia (infra `docs/SAFE_SIGNERS.md`, SEC-65). The controller and bridge deploys
-   refuse to run without it.
-2. From a clean environment (README, "Toolchain and deploy environment"), with `SEPOLIA_RPC_URL`, `ETHERSCAN_API_KEY`,
-   `AWS_PROFILE=tari-dev-sso`, `AWS_REGION=eu-north-1` and `KMS_KEY_ID` set to the deployer, a funded dev KMS key.
-   The deployer must not be one of the `wxtm-dev-safe-signer` keys (the guardian's owners: `getGuardian` refuses it).
-   Deploy in this order, never with `--reset`:
+1. The dev admin Safe and the dev guardian Safe exist on Sepolia: both need a fresh `dev-safe.mjs create` there
+   (infra `docs/SAFE_SIGNERS.md`, SEC-65). The controller and bridge deploys refuse to run without the guardian.
+2. From a clean environment (README, "Toolchain and deploy environment"), with `SEPOLIA_RPC_URL`, `ETHERSCAN_API_KEY`
+   and `MNEMONIC` set to a throwaway deployer (`KMS_KEY_ID` and `PRIVATE_KEY` unset). Generate it for this deploy,
+   fund its first address from a Sepolia faucet, and discard it afterwards: it gets no role. It must not be a
+   `wxtm-dev-safe-signer` key (the guardian's owners: `getGuardian` refuses it). Deploy in this order, never with
+   `--reset`:
 
    ```bash
    npx hardhat lz:deploy --networks sepolia-testnet --tags wXTM
@@ -52,30 +53,30 @@ scripts deploy fresh proxies. `hardhat.config.ts` sets the Sepolia admin (dev pr
    Each prints the proxy and implementation and verifies the implementation on Etherscan. If verification failed,
    rerun it with `npx hardhat verify --network sepolia-testnet <implementation> [constructor args]` (wXTM's one
    argument is the LayerZero endpoint `0x6EDCE65403992e310A62460808c4b910D972f10f`). A rerun of a deploy only checks
-   what is already recorded. Each proxy gets the ProxyAdmin at its own salt's CREATE2 address (owner `0x5544…72bB`): wXTM
-   `0x290766fA7cb1f2E382bca986BBd37a355A63a0a7` and the controller `0x3f7874d2D3352A35e284a73d395837877EE15269`
-   (both new), the bridge `0x9955F709e17c7476904CaF3229061db938CE71Bf` (reused: it also still controls the retired
-   bridge). The `DefaultProxyAdmin` record names only the last one saved; the `cast admin <proxy>` checks confirm each.
+   what is already recorded. Each proxy gets a new ProxyAdmin at its own salt's CREATE2 address, owned by the admin Safe:
+   wXTM `0xdb675FbFa8029A744531e5B2c2052939E8bfA277`, the controller `0x0AD800bab01fF6aa9C5c659cDEA7263ff33BD15b`,
+   the bridge `0x58ba3e8EDe564CbC0E8Fa2D381bF1Ae7b5Cf12C0`. The `DefaultProxyAdmin` record names only the last one saved; the `cast admin <proxy>` checks confirm each.
 
-3. The admin grants the token's minter role to the controller, the only role the initialisers do not set. Sign with
-   the dev proposer key, e.g. with the infra repo's `scripts/dev-safe/dev-safe.mjs send` (see its header):
+3. The admin Safe grants the token's minter role to the controller, the only role the initialisers do not set,
+   from the infra repo's `scripts/dev-safe`:
 
    ```bash
-   cast calldata 'grantRole(bytes32,address)' $(cast keccak MINTER_ROLE) <wXTMController>   # to <wXTM>
+   DATA=$(cast calldata 'grantRole(bytes32,address)' $(cast keccak MINTER_ROLE) <wXTMController>)
+   node dev-safe.mjs exec admin <sepolia rpc url> alias/wxtm-dev-safe-signer-1 <wXTM> "$DATA"
    ```
 
 4. On-chain checks, with `export ETH_RPC_URL=<sepolia rpc url>`:
    - `cast call <c> 'paused()(bool)'` is `false` for the controller and the bridge.
-   - `cast call <c> 'hasRole(bytes32,address)(bool)' <role> <account>`: the admin holds `DEFAULT_ADMIN_ROLE`
+   - `cast call <c> 'hasRole(bytes32,address)(bool)' <role> <account>`: the admin Safe holds `DEFAULT_ADMIN_ROLE`
      (`0x00…00`) on wXTM, the controller and the bridge; the guardian holds `$(cast keccak PAUSER_ROLE)` on the
      controller and the bridge; the small-mint Safe holds only `$(cast keccak LOW_MINTER_ROLE)` and the large-mint
      Safe only `$(cast keccak HIGH_MINTER_ROLE)` on the controller; the controller holds `$(cast keccak MINTER_ROLE)`
-     on wXTM. The deployer (unless it is the admin) and `0x226F0e896a78A1848e4Fa25ce901108F0d61c7f3` hold none of
-     these anywhere.
+     on wXTM. The deployer, the dev proposer key `0x554498c7f1751942D7714aee6Fec976bf4BB72bB` and
+     `0x226F0e896a78A1848e4Fa25ce901108F0d61c7f3` hold none of these anywhere.
    - `cast logs --address <c> --from-block <deploy block> 'RoleGranted(bytes32,address,address)'` on each of the
      three lists only the grants above, so the controller is wXTM's only minter.
-   - Every ProxyAdmin is owned by the admin: `cast call $(cast admin <proxy>) 'owner()(address)'` for each of the
-     three proxies, and `wXTM`'s `owner()` is the admin.
+   - Every ProxyAdmin is owned by the admin Safe: `cast call $(cast admin <proxy>) 'owner()(address)'` for each of
+     the three proxies, and `wXTM`'s `owner()` is the admin Safe.
    - The infra repo's `scripts/check-controller-roles.sh` against the new controller, with the addresses above.
 5. Commit the new `deployments/sepolia-testnet` records, then `npm run export-deployments-sepolia` and commit the
    package's `deployments.json` (its mainnet entries must not change). Release the package and repoint dev (SEC-65
