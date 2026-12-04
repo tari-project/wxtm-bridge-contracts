@@ -232,15 +232,23 @@ describe('package wTARI start block against deploy/wtari (check job)', function 
     })
 
     it('reports a different start block, a missing config and a wrong wTARI key set', function () {
+        // A scratch config, so this does not depend on any chain's committed start block.
+        const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'wtari-config-'))
+        const start = 1234
+        fs.writeFileSync(path.join(scratch, '84532.json'), JSON.stringify({ bridgeStartBlock: start }))
         const manifest = committed()
-        const start = manifest['84532'].wTARIBridgeStartBlock as number
+        manifest['84532'] = Object.fromEntries(WTARI_KEYS.map((key) => [key, '0x01']))
         manifest['84532'].wTARIBridgeStartBlock = start + 1
         manifest['999'] = { wTARI: '0x01' }
-        expect(wtariStartBlockProblems(manifest, configDir)).to.deep.equal([
-            `chain 999: wTARI keys wTARI are not exactly ${[...WTARI_KEYS].join(', ')}`,
-            'chain 999: has wTARI keys but no deploy/wtari/999.json',
-            `chain 84532: wTARIBridgeStartBlock ${start + 1} is not deploy/wtari/84532.json's ${start}`,
-        ])
+        try {
+            expect(wtariStartBlockProblems(manifest, scratch)).to.deep.equal([
+                `chain 999: wTARI keys wTARI are not exactly ${[...WTARI_KEYS].join(', ')}`,
+                'chain 999: has wTARI keys but no deploy/wtari/999.json',
+                `chain 84532: wTARIBridgeStartBlock ${start + 1} is not deploy/wtari/84532.json's ${start}`,
+            ])
+        } finally {
+            fs.rmSync(scratch, { recursive: true, force: true })
+        }
         expect(wtariStartBlockProblems(null, configDir)).to.deep.equal([
             'deployments.json is not an object of chain entries',
         ])

@@ -82,6 +82,67 @@ no `.chainId`), and only the storage-layout test still reads it (upgrade compati
    package's `deployments.json` (its mainnet entries must not change). Release the package and repoint dev (SEC-65
    phase 2).
 
+#### **Redeploy wTARI on Base Sepolia (SEC-66, dev only)**
+
+The first Base Sepolia wTARI stack (2026-11-16, records in `deployments/base-sepolia-testnet-legacy`) predates the
+SEC-41 source changes, so `verify:wtari-package` fails on it and the package can't be released (README, "Release
+block"). It stays on chain as is; no deploy or export script treats that folder as a network (it has no `.chainId`),
+and only the storage-layout test and the legacy-artifact fixtures (`test/hardhat/legacyWtari.ts`) read it. The package
+has no 84532 entry until the new stack is exported, so `deploy:wtari` deploys fresh. `deploy/wtari/84532.json` keeps
+the admin (dev admin Safe `0x7dC6…eE47`, 2 of 3) and minters (dev small-mint Safe `0x6776…0c54`, large-mint Safe
+`0x64fa…609f`), sets the guardian to the dev wTARI guardian Safe `0xEfaB5cFdB3F718a8D1a691C2d8b073c8841084F1` (1 of 2
+`wtari-dev-guardian` KMS keys, which own no other Safe, so the guardian rules in `tasks/wtari.ts` accept it), and has
+no `bridgeStartBlock` until step 4.
+
+1. The guardian Safe exists on Base Sepolia: `dev-safe.mjs create wtari-guardian` and `check-safe.sh` (infra
+   `docs/SAFE_SIGNERS.md`, SEC-66). The deploy refuses to run without it.
+2. From a clean environment (README, "Toolchain and deploy environment"), with `BASE_SEPOLIA_RPC_URL`,
+   `SEPOLIA_RPC_URL` (the mint Safes are compared with their Sepolia copies), `ETHERSCAN_API_KEY` and `MNEMONIC` set
+   to a throwaway deployer (`KMS_KEY_ID` and `PRIVATE_KEY` unset). Generate it for this deploy and discard it
+   afterwards: it gets no role, and it must not be a dev KMS key or own any dev Safe (the deploy refuses a guardian owner). Fund its
+   first address with Base Sepolia ETH with a margin: hardhat's default priority fee, not the near-zero base fee, sets
+   the cost (the SEC-65 Sepolia deploy cost about 0.03 ETH), so send at least 0.05. Then, never with `--reset`:
+
+   ```bash
+   npm run deploy:wtari -- --chain 84532
+   ```
+
+   It deploys wTARI, the controller, the bridge and `wTARIProxyAdmin` at their CREATE2 addresses (writing
+   `deployments/base-sepolia-testnet`), waits until the blocks are finalized, runs the full check in pre-grant mode,
+   prints the pending admin Safe transaction (wTARI `grantRole(MINTER_ROLE, controller)`) and verifies the contracts
+   on Etherscan. If verification failed, rerun `npm run verify:wtari -- --chain 84532`.
+
+3. The admin Safe grants the controller wTARI's `MINTER_ROLE`, the only role the initialisers do not set. Before
+   signing, run `npm run check:wtari -- --chain 84532 --pre-grant` (ideally on a second machine with its own RPC) and
+   compare the transaction it prints with the deploy's. Then, from the infra repo's `scripts/dev-safe`, with the
+   printed `to` (the wTARI proxy) and `data`:
+
+   ```bash
+   node dev-safe.mjs exec admin <base sepolia rpc url> alias/wxtm-dev-safe-signer-1 <wTARI> <data>
+   ```
+
+4. `npm run check:wtari -- --chain 84532` must pass; it prints
+   `wTARIBridge proxy creation block (bridgeStartBlock): N`. Commit `"bridgeStartBlock": N` to
+   `deploy/wtari/84532.json` and rerun `check:wtari`, which then also checks that value.
+5. On-chain checks, with `export ETH_RPC_URL=<base sepolia rpc url>`:
+   - `cast call <c> 'paused()(bool)'` is `false` for the controller and the bridge.
+   - `cast call <c> 'hasRole(bytes32,address)(bool)' <role> <account>`: the admin Safe holds `DEFAULT_ADMIN_ROLE`
+     (`0x00…00`) on wTARI, the controller and the bridge; the guardian holds `$(cast keccak PAUSER_ROLE)` on the
+     controller and the bridge; the small-mint Safe holds only `$(cast keccak LOW_MINTER_ROLE)` and the large-mint
+     Safe only `$(cast keccak HIGH_MINTER_ROLE)` on the controller; the controller holds
+     `$(cast keccak MINTER_ROLE)` on wTARI. The deployer and the guardian's two owner keys hold none of these anywhere.
+   - `cast logs --address <c> --from-block <deploy block> 'RoleGranted(bytes32,address,address)'` on each of the
+     three lists only the grants above, so the controller is wTARI's only minter.
+   - `wTARIProxyAdmin` is the admin of all three proxies and is owned by the admin Safe:
+     `cast admin <proxy>` for each, then `cast call <wTARIProxyAdmin> 'owner()(address)'`; wTARI's `owner()` is the
+     admin Safe.
+   - The old stack is untouched: `cast implementation <old proxy>` and `cast admin <old proxy>` for the three old
+     proxies under Deployments below still match the records in `deployments/base-sepolia-testnet-legacy`.
+6. Commit the new `deployments/base-sepolia-testnet` records, then `npm run export-deployments-base-sepolia` and
+   commit the package's `deployments.json` (only its 84532 entry may change). `npm run verify:wtari-package` must
+   pass. Copy `deployments/wtari-review-checklist.md` to `deployments/base-sepolia-testnet/` and fill it in. List the
+   new 84532 entries in the CHANGELOG under 0.3.0, then release the package and repoint dev (SEC-66 phase 2).
+
 #### **Verify**
 
 `npx hardhat run scripts/verify.ts --network sepolia-testnet`
@@ -126,6 +187,9 @@ Sepolia (SEC-65 redeploy, `deployments/sepolia-testnet`): wXTM 0x680E2DAe47cD599
 The retired Sepolia stack (records in `deployments/sepolia-testnet-legacy`): wXTM 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374,
 wXTMController 0x31999d652476b9e2ef4DEbA560CD39b9Af1AccA5, wXTMBridge 0x4F31d7FC63FdBcfC119F9A0C0549150B00C356e8 (start
 block 9010652).
+The first Base Sepolia wTARI stack, replaced by SEC-66 (records in `deployments/base-sepolia-testnet-legacy`): wTARI
+0x6602DF44Fbe038E0aaB2Ad7994Fc4e3e160E544E, wTARIController 0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452, wTARIBridge
+0x8b21F505d9c0CeAb12A3a72Df4f808BaE9ef4F1a (start block 59577684), wTARIProxyAdmin 0x0CcfA16ADF63323972116f1363Ecb99439A74b8F.
 The earlier testnet bridge 0x52610316B50238d0f6259691762179A3d8E87908 is retired: it has no deployment record and is not in the package.
 
 ### **Using Interactions Scripts**

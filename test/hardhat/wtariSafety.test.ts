@@ -7,7 +7,11 @@ import { deployWtari, readWtariConfig } from '../../tasks/wtari'
 
 describe('wTARI transaction preconditions', function () {
     it('test_chain_configs_pin_hrp_and_guardian', function () {
-        expect(readWtariConfig(84532)).to.include({ guardian: ethers.constants.AddressZero, ootleHrp: 'otl_esm_' })
+        // Base Sepolia: the SEC-66 wTARI guardian Safe (infra scripts/dev-safe/safes.json "wtari-guardian").
+        expect(readWtariConfig(84532)).to.include({
+            guardian: '0xEfaB5cFdB3F718a8D1a691C2d8b073c8841084F1',
+            ootleHrp: 'otl_esm_',
+        })
         expect(readWtariConfig(8453)).to.include({
             guardian: '0xfE32cBd55C9772D01c8Eeabc67b87D354c04bfdD',
             ootleHrp: 'otl_',
@@ -15,7 +19,7 @@ describe('wTARI transaction preconditions', function () {
     })
 
     it('test_zero_guardian_rejected_before_provider_access', async function () {
-        const config = { ...readWtariConfig(84532), production: false }
+        const config = { ...readWtariConfig(84532), guardian: ethers.constants.AddressZero }
         const unavailable = new Proxy(
             {},
             {

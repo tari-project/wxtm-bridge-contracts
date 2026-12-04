@@ -5,7 +5,7 @@ import path from 'path'
 export function legacyWtariArtifact(name: 'wTARIBridge' | 'wTARIController') {
     return JSON.parse(
         fs.readFileSync(
-            path.join(__dirname, '../../deployments/base-sepolia-testnet', `${name}_Implementation.json`),
+            path.join(__dirname, '../../deployments/base-sepolia-testnet-legacy', `${name}_Implementation.json`),
             'utf8'
         )
     )
