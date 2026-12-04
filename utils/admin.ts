@@ -5,13 +5,16 @@ import { getDeployments } from '../wxtm-bridge-contracts-typechain/deployments'
 
 import { checkSafe } from './safe'
 
+const isConfiguredAddress = (value?: string): value is string =>
+    Boolean(value && ethers.utils.isAddress(value) && ethers.utils.getAddress(value) !== ethers.constants.AddressZero)
+
 /**
  * The `admin` named account for this network: ProxyAdmin owner, DEFAULT_ADMIN_ROLE holder, wXTM owner and
  * LayerZero delegate. Never falls back to the deployer, so whoever runs a deploy does not get admin powers.
  */
 export async function getAdmin(hre: Pick<HardhatRuntimeEnvironment, 'getNamedAccounts' | 'network'>) {
     const { admin } = await hre.getNamedAccounts()
-    if (!admin || admin === ethers.constants.AddressZero) {
+    if (!isConfiguredAddress(admin)) {
         throw new Error(
             `No admin for network "${hre.network.name}": set namedAccounts.admin["${hre.network.name}"] in hardhat.config.ts ` +
                 `to the address that must hold the contract admin powers.`
@@ -23,7 +26,7 @@ export async function getAdmin(hre: Pick<HardhatRuntimeEnvironment, 'getNamedAcc
 /** The `lowMinter` and `highMinter` named accounts for this network: the wXTMController minters. No default. */
 export async function getMinters(hre: Pick<HardhatRuntimeEnvironment, 'getNamedAccounts' | 'network'>) {
     const { lowMinter, highMinter } = await hre.getNamedAccounts()
-    if (!lowMinter || !highMinter || [lowMinter, highMinter].includes(ethers.constants.AddressZero)) {
+    if (!isConfiguredAddress(lowMinter) || !isConfiguredAddress(highMinter)) {
         throw new Error(
             `No minters for network "${hre.network.name}": set namedAccounts.lowMinter["${hre.network.name}"] and ` +
                 `namedAccounts.highMinter["${hre.network.name}"] in hardhat.config.ts.`
@@ -45,7 +48,7 @@ export async function getGuardian(
     { deploying }: { deploying: boolean }
 ) {
     const { guardian, admin, deployer } = await hre.getNamedAccounts()
-    if (!guardian || guardian === ethers.constants.AddressZero) {
+    if (!isConfiguredAddress(guardian)) {
         throw new Error(
             `No guardian for network "${hre.network.name}": set namedAccounts.guardian["${hre.network.name}"] in hardhat.config.ts ` +
                 `to the Safe that must hold PAUSER_ROLE.`

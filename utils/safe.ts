@@ -87,7 +87,11 @@ export async function checkSafe(
     }
     const target = new Contract(safe, SAFE_ABI, provider)
 
-    const singleton = ethers.utils.hexDataSlice(await provider.getStorageAt(safe, 0), 12)
+    const singletonSlot = await provider.getStorageAt(safe, 0)
+    if (!ethers.BigNumber.from(ethers.utils.hexDataSlice(singletonSlot, 0, 12)).isZero()) {
+        throw new Error(`${label} ${safe} singleton slot ${singletonSlot} is not a clean address`)
+    }
+    const singleton = ethers.utils.hexDataSlice(singletonSlot, 12)
     const { chainId } = await provider.getNetwork()
     if (!safeSingletons(chainId).includes(singleton.toLowerCase())) {
         throw new Error(`${label} ${safe} singleton ${singleton} is not an official Safe singleton on chain ${chainId}`)
@@ -106,9 +110,12 @@ export async function checkSafe(
             `${label} ${safe} fallback handler ${fallbackHandler} is not an official Safe fallback handler on chain ${chainId}`
         )
     }
-    const [modules] = await target.getModulesPaginated(SAFE_SENTINEL, 10)
+    const [modules, nextModule] = await target.getModulesPaginated(SAFE_SENTINEL, 10)
     if (modules.length > 0) {
         throw new Error(`${label} ${safe} has modules enabled: ${modules.join(', ')}`)
+    }
+    if (nextModule.toLowerCase() !== SAFE_SENTINEL) {
+        throw new Error(`${label} ${safe} module list sentinel ${nextModule} is not initialized`)
     }
     if (!ethers.BigNumber.from(await provider.getStorageAt(safe, SAFE_GUARD_SLOT)).isZero()) {
         throw new Error(`${label} ${safe} has a transaction guard set`)
@@ -122,14 +129,29 @@ export async function checkSafe(
     if (owners.length === 0 || threshold.lt(1) || threshold.gt(owners.length)) {
         throw new Error(`${label} ${safe} has threshold ${threshold} of ${owners.length} owners`)
     }
-    if (!referenceProvider || !referenceSafe) return { owners, threshold }
-    const reference = new Contract(referenceSafe, SAFE_ABI, referenceProvider)
+    const lowerSafe = safe.toLowerCase()
+    const invalidOwner = owners.some((owner) => {
+        if (!ethers.utils.isAddress(owner)) return true
+        const lower = owner.toLowerCase()
+        return lower === ethers.constants.AddressZero || lower === SAFE_SENTINEL || lower === lowerSafe
+    })
+    if (invalidOwner || new Set(owners.map((a) => a.toLowerCase())).size !== owners.length) {
+        throw new Error(`${label} ${safe} has invalid or duplicate owners`)
+    }
+    if (referenceProvider === undefined && referenceSafe === undefined) return { owners, threshold }
+    if (!referenceProvider || !referenceSafe) {
+        throw new Error(`${label} ${safe}: referenceProvider and referenceSafe must be provided together`)
+    }
+    const { owners: refOwners, threshold: referenceThreshold } = await checkSafe(
+        referenceProvider,
+        `${label} reference`,
+        referenceSafe
+    )
     const sorted = owners.map((a: string) => a.toLowerCase()).sort()
-    const referenceOwners = (await reference.getOwners()).map((a: string) => a.toLowerCase()).sort()
+    const referenceOwners = refOwners.map((a: string) => a.toLowerCase()).sort()
     if (sorted.join(',') !== referenceOwners.join(',')) {
         throw new Error(`${label} ${safe} owners differ from reference Safe ${referenceSafe}`)
     }
-    const referenceThreshold = await reference.getThreshold()
     if (!threshold.eq(referenceThreshold)) {
         throw new Error(
             `${label} ${safe} threshold ${threshold} differs from reference Safe threshold ${referenceThreshold}`

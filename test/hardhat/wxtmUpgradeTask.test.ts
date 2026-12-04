@@ -226,6 +226,86 @@ describe('upgrade-calldata:wxtm', function () {
             expect(await initializedVersion(proxy)).to.equal(SETUP_VERSION.wXTMController)
             await run('wXTMController', { check: true })
             expect((await deployments.get('wXTMController')).implementation).to.equal(implementation)
+            expect((await deployments.get('wXTMController_Implementation')).args).to.deep.equal([])
+        })
+
+        it('refuses --check combined with --deploy-implementation before deploying anything', async function () {
+            await deployments.deploy('wXTMBridge', {
+                contract: legacyWtariArtifact('wTARIBridge'),
+                from,
+                proxy: { proxyContract: 'OpenZeppelinTransparentProxy', owner: admin.address },
+            })
+            await recordLayout('wXTMBridge')
+            const nonce = await hre.ethers.provider.getTransactionCount(from)
+            expect(await refusal(run('wXTMBridge', { check: true, deployImplementation: true }))).to.match(
+                /mutually exclusive/
+            )
+            expect(await hre.ethers.provider.getTransactionCount(from)).to.equal(nonce)
+        })
+
+        it('refuses --check when initializeV2 has not run or ProxyAdmin owner differs', async function () {
+            const proxy = (
+                await deployments.deploy('wXTMController', {
+                    contract: legacyWtariArtifact('wTARIController'),
+                    from,
+                    proxy: {
+                        proxyContract: 'OpenZeppelinTransparentProxy',
+                        owner: admin.address,
+                        execute: { init: { methodName: 'initialize', args: [guardian, from, from, admin.address, 0] } },
+                    },
+                })
+            ).address
+            await recordLayout('wXTMController')
+
+            const tx = await run('wXTMController', { deployImplementation: true })
+            await deployments.execute(
+                'DefaultProxyAdmin',
+                { from: admin.address },
+                'upgrade',
+                proxy,
+                tx?.implementation
+            )
+            const controller = await hre.ethers.getContractAt('wXTMController', proxy, admin)
+            await (await controller.grantRole(await controller.PAUSER_ROLE(), guardian)).wait()
+            expect(await initializedVersion(proxy)).to.equal(1n)
+
+            expect(await refusal(run('wXTMController', { check: true }))).to.match(
+                /initialized version .* expected at least 12/
+            )
+
+            await send(tx)
+            expect(await initializedVersion(proxy)).to.equal(SETUP_VERSION.wXTMController)
+            await (await controller.grantRole(ethers.constants.HashZero, stranger.address)).wait()
+            expect(await refusal(run('wXTMController', { check: true }, { admin: stranger.address }))).to.match(
+                /owned by 0x.*, not the configured admin/
+            )
+
+            await run('wXTMController', { check: true })
+            expect((await deployments.get('wXTMController_Implementation')).args).to.deep.equal([])
+        })
+
+        it('refuses before deploying when the live proxy runs an unrecorded implementation', async function () {
+            const proxy = (
+                await deployments.deploy('wXTMBridge', {
+                    contract: legacyWtariArtifact('wTARIBridge'),
+                    from,
+                    proxy: { proxyContract: 'OpenZeppelinTransparentProxy', owner: admin.address },
+                })
+            ).address
+            await recordLayout('wXTMBridge')
+            const unrecorded = (
+                await deployments.deploy('UnrecordedBridgeImpl', {
+                    contract: legacyWtariArtifact('wTARIBridge'),
+                    from,
+                })
+            ).address
+            await deployments.execute('DefaultProxyAdmin', { from: admin.address }, 'upgrade', proxy, unrecorded)
+
+            const nonce = await hre.ethers.provider.getTransactionCount(from)
+            expect(await refusal(run('wXTMBridge', { deployImplementation: true }))).to.match(
+                /runs 0x.*, which differs from recorded implementation/
+            )
+            expect(await hre.ethers.provider.getTransactionCount(from)).to.equal(nonce)
         })
     })
 })
