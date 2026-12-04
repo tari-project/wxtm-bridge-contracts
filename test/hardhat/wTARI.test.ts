@@ -1308,6 +1308,11 @@ describe('typechain package deployments', function () {
         expect(getDeployments(1).wTARI).to.equal(undefined)
         expect(getDeployments(11155111).wTARI).to.equal(undefined)
         expect(getDeployments(1).wXTM).to.equal('0xfD36fA88bb3feA8D1264fc89d70723b6a2B56958')
+        // Sepolia: the SEC-65 redeploy, not the retired stack in deployments/sepolia-testnet-legacy.
+        const sepolia: WagmiAddress = getDeployments(11155111).wXTMController
+        expect(sepolia).to.equal('0x311967e953927A5db78832819Ec8eb8f09999128')
+        expect(getDeployments(11155111).wXTM).to.equal('0x680E2DAe47cD59980aEeD18b2e8F4A195A6b3704')
+        expect(getDeployments(11155111).wXTMBridge).to.equal('0x54677B9F0EbFFB1531B52D83fE50a1F6Cb50dC83')
 
         // Type-level: wXTM chains keep wXTM required; other chain ids get optional fields.
         const known: WagmiAddress = getDeployments(1).wXTM

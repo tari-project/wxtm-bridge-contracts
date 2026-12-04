@@ -31,8 +31,8 @@ owners and threshold) match the published addresses. Only then sign.
 
 The Sepolia stack in `deployments/sepolia-testnet-legacy` is retired: its token and controller are upgraded only by a
 key we no longer hold. Its records are kept there for reference; no deploy or export script treats that folder as a network (it has
-no `.chainId`), and only the storage-layout test still reads it (upgrade compatibility of the old implementations). `deployments/sepolia-testnet` holds no records, and the package lists no Sepolia entry, so the deploy
-scripts deploy fresh proxies. `hardhat.config.ts` sets the Sepolia admin (dev admin Safe `0x7dC6…eE47`, 2 of 3), guardian
+no `.chainId`), and only the storage-layout test still reads it (upgrade compatibility of the old implementations). The redeploy (2026-12-04) followed the steps below; its records are in `deployments/sepolia-testnet`
+(addresses under Deployments below), so a rerun of the deploy scripts only checks them. `hardhat.config.ts` sets the Sepolia admin (dev admin Safe `0x7dC6…eE47`, 2 of 3), guardian
 (dev guardian Safe `0xA37f…fB8B`, 1 of 3) and minters (dev small-mint Safe `0x6776…0c54`, large-mint Safe
 `0x64fa…609f`).
 
@@ -121,9 +121,11 @@ Base Sepolia: 84532
 
 ### **Deployments**
 
-Sepolia: none recorded until the SEC-65 redeploy above. The retired stack (records in
-`deployments/sepolia-testnet-legacy`): wXTM 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374, wXTMController
-0x31999d652476b9e2ef4DEbA560CD39b9Af1AccA5, wXTMBridge 0x4F31d7FC63FdBcfC119F9A0C0549150B00C356e8 (start block 9010652).
+Sepolia (SEC-65 redeploy, `deployments/sepolia-testnet`): wXTM 0x680E2DAe47cD59980aEeD18b2e8F4A195A6b3704, wXTMController
+0x311967e953927A5db78832819Ec8eb8f09999128, wXTMBridge 0x54677B9F0EbFFB1531B52D83fE50a1F6Cb50dC83 (start block 12269837).
+The retired Sepolia stack (records in `deployments/sepolia-testnet-legacy`): wXTM 0xcBe79AB990E0Ab45Cb9148db7d434477E49b7374,
+wXTMController 0x31999d652476b9e2ef4DEbA560CD39b9Af1AccA5, wXTMBridge 0x4F31d7FC63FdBcfC119F9A0C0549150B00C356e8 (start
+block 9010652).
 The earlier testnet bridge 0x52610316B50238d0f6259691762179A3d8E87908 is retired: it has no deployment record and is not in the package.
 
 ### **Using Interactions Scripts**
