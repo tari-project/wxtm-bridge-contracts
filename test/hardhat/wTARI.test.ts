@@ -334,9 +334,14 @@ describe('deploy:wtari dry run', function () {
         delete REFERENCE_SAFES[31337]
     })
 
-    it('rejects the placeholder Base configs', async function () {
+    it('rejects a Base config with a placeholder guardian', async function () {
         for (const chainId of [84532, 8453]) {
-            const placeholder = { ...readWtariConfig(chainId), referenceChainId: 31337 }
+            // Base mainnet has its Safes configured, so put the placeholder back for it.
+            const placeholder = {
+                ...readWtariConfig(chainId),
+                referenceChainId: 31337,
+                guardian: ethers.constants.AddressZero,
+            }
             // Base mainnet is production; set its RPC env var so the Safe check is what rejects it.
             process.env[placeholder.network.rpcUrlEnv] = 'http://unused'
             try {

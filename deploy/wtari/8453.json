@@ -11,12 +11,12 @@
   },
   "production": true,
   "lowMintDailyLimit": "500000",
-  "mintLowSafe": "0x0000000000000000000000000000000000000000",
-  "mintHighSafe": "0x0000000000000000000000000000000000000000",
-  "proxyAdminOwner": "0x0000000000000000000000000000000000000000",
+  "mintLowSafe": "0x62a784Dac5055319CD4b5FAb940e2e744584B297",
+  "mintHighSafe": "0x8103407Ce2616310D56f4fBFe5d2Db8d57a7f322",
+  "proxyAdminOwner": "0xd5051d98dFba20C046393C1c4E5a04B5cbCD5355",
   "confirmations": 5,
   "referenceChainId": 1,
   "referenceRpcUrlEnv": "MAINNET_RPC_URL",
-  "guardian": "0x0000000000000000000000000000000000000000",
+  "guardian": "0xfE32cBd55C9772D01c8Eeabc67b87D354c04bfdD",
   "ootleHrp": "otl_"
 }
