@@ -73,15 +73,19 @@ Integrators, our frontend included, must sign wTARI authorizations with `validAf
 example 60 seconds): `validAfter = now` from the signer's clock reverts with `EIP3009_AuthorizationNotYetValid` when the
 block has that same timestamp or the clock runs fast.
 
-**Release block.** The Base Sepolia records in `deployments/base-sepolia-testnet` describe the legacy token with
-EIP-712 domain name `wTARI`, inclusive `validAfter`, and EOA signatures only. Its recorded token proxy and
-implementation addresses differ from the current source's CREATE2 addresses. Bridge and controller upgrades
-preserve their proxy addresses and leave the token at its recorded address. The publish workflow requires a
-passing `npm run verify:wtari-package`, which requires every exported wTARI address to match the current fresh
-deployment's CREATE2 address. `check:wtari` applies the same address requirement to deployment records, and
-the exporter uses that check for changed address sets. A successful in-place upgrade therefore leaves the
-Base Sepolia package release blocked. `deploy:wtari` refuses to send a transaction on a chain with existing
-wTARI deployment or package records.
+**Release block (SEC-66).** The first Base Sepolia stack (2026-11-16, records now in
+`deployments/base-sepolia-testnet-legacy`) has the legacy token with EIP-712 domain name `wTARI`, inclusive
+`validAfter`, and EOA signatures only. Its token proxy and implementation addresses differ from the current source's
+CREATE2 addresses. Bridge and controller upgrades preserve their proxy addresses and leave the token at its recorded
+address. The publish workflow requires a passing `npm run verify:wtari-package`, which requires every exported wTARI
+address to match the current fresh deployment's CREATE2 address. `check:wtari` applies the same address requirement
+to deployment records, and the exporter uses that check for changed address sets. An in-place upgrade therefore
+can't unblock the release, so SEC-66 redeploys Base Sepolia wTARI from the current source
+([GUIDE.md](GUIDE.md), "Redeploy wTARI on Base Sepolia"). The package has no 84532 entry until that stack is
+deployed and exported (it shares the old stack's `wTARIProxyAdmin` `0x0CcfA16…4b8F`, which is not retired); once it is, `verify:wtari-package` passes with the new 84532 entry and the block is resolved.
+Don't publish 0.3.0 before then: `verify:wtari-package` passes without any 84532 entry too, and 0.3.0 must ship
+the new Base Sepolia addresses. `deploy:wtari` refuses to send a transaction on a chain with existing wTARI
+deployment or package records.
 
 From a committed checkout, run `npm run upgrade-calldata:wtari -- --chain <chainId> --contract <contractName>`
 with `wTARIBridge` or `wTARIController` to print the ProxyAdmin `upgradeAndCall` transaction. Set the configured
@@ -106,11 +110,12 @@ Sepolia, `otl_` on Base mainnet), separator `1`, and lowercase Bech32m data char
 (118..220 and 114..216 respectively) include optional destination tags. Validate checksums, canonical padding, and
 Ristretto keys off-chain before authorizing a burn. This repository does not verify backend payout or refund behavior.
 
-Use the [review checklist](deployments/wtari-review-checklist.md) and its
-[Base Sepolia copy](deployments/base-sepolia-testnet/wtari-review-checklist.md), including the guardian and pause drill
-checks. To exercise the upgrade test, run `FOUNDRY_PROFILE=wtari-fork forge test --fork-url <Base Sepolia RPC URL>`.
-The test uses the fork selected by Foundry, executes upgrades and transactions only on that local fork, and skips
-when the selected chain is not Base Sepolia.
+Use the [review checklist](deployments/wtari-review-checklist.md), including the guardian and pause drill checks; the
+first Base Sepolia stack's filled copy is in
+[deployments/base-sepolia-testnet-legacy](deployments/base-sepolia-testnet-legacy/wtari-review-checklist.md). To
+exercise the upgrade test, run `FOUNDRY_PROFILE=wtari-fork forge test --fork-url <Base Sepolia RPC URL>`. It upgrades
+that first stack's pre-SEC-18 proxies, which stay on chain unchanged. The test uses the fork selected by Foundry,
+executes upgrades and transactions only on that local fork, and skips when the selected chain is not Base Sepolia.
 
 ### Bridge events (`TokensUnwrapped`)
 

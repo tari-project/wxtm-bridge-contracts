@@ -19,6 +19,8 @@ interface ITariProxyAdmin {
 
 /// @dev Upgrades the Base Sepolia proxies on a fork supplied by the test runner with --fork-url.
 /// Without that explicit opt-in, this suite skips and makes no RPC request.
+/// The addresses are the pre-SEC-18 stack that SEC-66 replaces (deployments/base-sepolia-testnet-legacy), kept on
+/// chain unchanged, so this still exercises an in-place upgrade of a deployed pre-SEC-18 proxy.
 contract wTARIUpgradeForkTest is Test {
     address private constant WTARI = 0x6602DF44Fbe038E0aaB2Ad7994Fc4e3e160E544E;
     address private constant BRIDGE = 0x8b21F505d9c0CeAb12A3a72Df4f808BaE9ef4F1a;

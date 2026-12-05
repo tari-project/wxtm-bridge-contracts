@@ -30,8 +30,9 @@ describe('wTARI upgrade calldata', function () {
     it('test_upgrade_rejects_placeholder_before_any_provider_access', async function () {
         await rejects(
             upgrade.upgradeWtariCalldataAction(
-                { chain: 84532, contract: 'wTARIBridge', deployImplementation: false, check: false },
-                hre
+                { chain: 8453, contract: 'wTARIBridge', deployImplementation: false, check: false },
+                hre,
+                { ...readWtariConfig(8453), guardian: ethers.constants.AddressZero }
             ),
             /guardian must be a nonzero official Safe/
         )
