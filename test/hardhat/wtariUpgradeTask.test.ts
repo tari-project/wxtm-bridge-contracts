@@ -31,7 +31,8 @@ describe('wTARI upgrade calldata', function () {
         await rejects(
             upgrade.upgradeWtariCalldataAction(
                 { chain: 8453, contract: 'wTARIBridge', deployImplementation: false, check: false },
-                hre
+                hre,
+                { ...readWtariConfig(8453), guardian: ethers.constants.AddressZero }
             ),
             /guardian must be a nonzero official Safe/
         )
