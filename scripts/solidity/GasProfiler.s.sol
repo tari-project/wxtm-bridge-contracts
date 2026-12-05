@@ -61,18 +61,98 @@ struct GasMetrics {
 contract GasProfilerScript is Script {
     using OptionsBuilder for bytes;
 
+    error MsgValueOverflow(uint256 msgValue);
+    error GasLimitOverflow(uint256 gasLimit);
+
     /// @dev Reference to the LayerZero endpoint contract.
     ILayerZeroEndpointV2 public endpoint;
+
+    /// @notice CLI entrypoint matching `npm run gas:lzReceive` in `package.json`.
+    function run_lzReceive(
+        string memory rpcUrl,
+        address endpointAddress,
+        uint32 srcEid,
+        address sender,
+        uint32 dstEid,
+        address receiver,
+        bytes[] memory payloads,
+        uint256 msgValue,
+        uint256 numOfRuns
+    ) external {
+        _runLzReceive(
+            rpcUrl,
+            endpointAddress,
+            TestParams({
+                srcEid: srcEid,
+                sender: bytes32(uint256(uint160(sender))),
+                dstEid: dstEid,
+                receiver: receiver,
+                payloads: payloads,
+                msgValue: msgValue,
+                numOfRuns: numOfRuns
+            })
+        );
+    }
 
     /// @notice Runs gas profiling for `lzReceive` on a given destination.
     /// @param rpcUrl The RPC URL of the chain to fork.
     /// @param endpointAddress The address of the LayerZero endpoint contract.
     /// @param params The test parameters including payloads, number of runs, etc.
     function run_lzReceive(string memory rpcUrl, address endpointAddress, TestParams memory params) external {
-        _initializeEndpoint(endpointAddress);
+        _runLzReceive(rpcUrl, endpointAddress, params);
+    }
+
+    /// @notice CLI entrypoint matching `npm run gas:lzCompose` in `package.json`.
+    function run_lzCompose(
+        string memory rpcUrl,
+        address endpointAddress,
+        uint32 srcEid,
+        address sender,
+        uint32 dstEid,
+        address receiver,
+        address composerAddress,
+        bytes[] memory payloads,
+        uint256 msgValue,
+        uint256 numOfRuns
+    ) external {
+        _runLzCompose(
+            rpcUrl,
+            endpointAddress,
+            composerAddress,
+            TestParams({
+                srcEid: srcEid,
+                sender: bytes32(uint256(uint160(sender))),
+                dstEid: dstEid,
+                receiver: receiver,
+                payloads: payloads,
+                msgValue: msgValue,
+                numOfRuns: numOfRuns
+            })
+        );
+    }
+
+    /// @notice Runs gas profiling for `lzCompose` on a given destination.
+    /// @param rpcUrl The RPC URL of the chain to fork.
+    /// @param endpointAddress The address of the LayerZero endpoint contract.
+    /// @param composerAddress The address of the LayerZero composer contract.
+    /// @param params The test parameters including payloads, number of runs, etc.
+    function run_lzCompose(
+        string memory rpcUrl,
+        address endpointAddress,
+        address composerAddress,
+        TestParams memory params
+    ) external {
+        _runLzCompose(rpcUrl, endpointAddress, composerAddress, params);
+    }
+
+    function _runLzReceive(string memory rpcUrl, address endpointAddress, TestParams memory params) internal {
+        if (params.msgValue > type(uint128).max) revert MsgValueOverflow(params.msgValue);
         console.log("Starting gas profiling for lzReceive on dstEid:", params.dstEid);
 
-        vm.createSelectFork(rpcUrl);
+        if (bytes(rpcUrl).length > 0) {
+            vm.createSelectFork(rpcUrl);
+        }
+        _initializeEndpoint(endpointAddress);
 
         uint64 nextNonce = ILayerZeroReceiver(params.receiver).nextNonce(params.srcEid, params.sender);
 
@@ -107,21 +187,19 @@ contract GasProfilerScript is Script {
         console.log("---------------------------------------------------------");
     }
 
-    /// @notice Runs gas profiling for `lzCompose` on a given destination.
-    /// @param rpcUrl The RPC URL of the chain to fork.
-    /// @param endpointAddress The address of the LayerZero endpoint contract.
-    /// @param composerAddress The address of the LayerZero composer contract.
-    /// @param params The test parameters including payloads, number of runs, etc.
-    function run_lzCompose(
+    function _runLzCompose(
         string memory rpcUrl,
         address endpointAddress,
         address composerAddress,
         TestParams memory params
-    ) external {
-        _initializeEndpoint(endpointAddress);
+    ) internal {
+        if (params.msgValue > type(uint128).max) revert MsgValueOverflow(params.msgValue);
         console.log("Starting gas profiling for lzCompose on dstEid:", params.dstEid);
 
-        vm.createSelectFork(rpcUrl);
+        if (bytes(rpcUrl).length > 0) {
+            vm.createSelectFork(rpcUrl);
+        }
+        _initializeEndpoint(endpointAddress);
 
         uint64 nextNonce = ILayerZeroReceiver(params.receiver).nextNonce(params.srcEid, params.sender);
 
@@ -163,7 +241,7 @@ contract GasProfilerScript is Script {
     }
 
     /// @notice Profiles gas usage for a single payload by running the call multiple times.
-    /// @dev Reverts state after each run and accumulates gas usage statistics.
+    /// @dev Reverts state after each run and after completing the payload so consecutive payloads start clean.
     ///
     /// @param params The test parameters including payloads, number of runs, etc.
     /// @param caller The contract address to call (either receiver or composer).
@@ -179,7 +257,9 @@ contract GasProfilerScript is Script {
         uint256 totalGasUsed = 0;
         uint256 successfulRuns = 0;
 
-        vm.deal(address(endpoint), 100 ether);
+        uint256 outerSnapshotId = vm.snapshotState();
+        uint256 endpointBalance = params.msgValue > 100 ether ? params.msgValue : 100 ether;
+        vm.deal(address(endpoint), endpointBalance);
 
         uint256 snapshotId = vm.snapshotState();
         for (uint256 i = 0; i < params.numOfRuns; i++) {
@@ -195,6 +275,7 @@ contract GasProfilerScript is Script {
                 successfulRuns++;
             }
         }
+        vm.revertToStateAndDelete(outerSnapshotId);
 
         if (successfulRuns > 0) {
             metric.averageGas = totalGasUsed / successfulRuns;
@@ -209,7 +290,7 @@ contract GasProfilerScript is Script {
     }
 
     /// @notice Aggregates and logs gas metrics across all payloads, suggesting recommended enforcedOptions.
-    /// @dev Adds a ~20% overhead to the average gas cost for enforcedOption recommendations.
+    /// @dev Adds a ~5% overhead to the max gas cost for enforcedOption recommendations.
     ///
     /// @param metrics The array of GasMetrics for each payload tested.
     /// @param isLzReceive A boolean indicating if the function profiled was `lzReceive` (true) or `lzCompose` (false).
@@ -246,7 +327,9 @@ contract GasProfilerScript is Script {
             console.log("Overall Maximum Gas Used:", overallMaxGas);
 
             // Heuristic: Add ~5% overhead of max gas to the recommended gas limit.
-            uint128 recommendedGasLimit = uint128((overallMaxGas * 105) / 100);
+            uint256 scaledMaxGas = (overallMaxGas * 105) / 100;
+            if (scaledMaxGas > type(uint128).max) revert GasLimitOverflow(scaledMaxGas);
+            uint128 recommendedGasLimit = uint128(scaledMaxGas);
 
             bytes memory recommendedEnforcedOption;
             if (isLzReceive) {
