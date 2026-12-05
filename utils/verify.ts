@@ -1,18 +1,29 @@
 import type { HardhatRuntimeEnvironment } from 'hardhat/types'
 
-const verify = async (hre: HardhatRuntimeEnvironment, contractAddress: string, args: any[]) => {
+const verify = async (
+    hre: Pick<HardhatRuntimeEnvironment, 'run'>,
+    contractAddress: string,
+    args: unknown[],
+    options: { strict?: boolean } = {}
+): Promise<boolean> => {
     console.log('Verifying contract...')
     try {
         await hre.run('verify:verify', {
             address: contractAddress,
             constructorArguments: args,
         })
-    } catch (e: any) {
-        if (e.message.toLowerCase().includes('already verified')) {
+        return true
+    } catch (e: unknown) {
+        const message = typeof (e as { message?: unknown })?.message === 'string' ? (e as Error).message : String(e)
+        if (message.toLowerCase().includes('already verified')) {
             console.log('Already verified!')
-        } else {
-            console.error(e)
+            return true
         }
+        if (options.strict) {
+            throw e
+        }
+        console.error(e)
+        return false
     }
 }
 
