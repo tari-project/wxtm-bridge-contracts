@@ -81,11 +81,7 @@ address. The publish workflow requires a passing `npm run verify:wtari-package`,
 address to match the current fresh deployment's CREATE2 address. `check:wtari` applies the same address requirement
 to deployment records, and the exporter uses that check for changed address sets. An in-place upgrade therefore
 can't unblock the release, so SEC-66 redeploys Base Sepolia wTARI from the current source
-([GUIDE.md](GUIDE.md), "Redeploy wTARI on Base Sepolia"). The package has no 84532 entry until that stack is
-deployed and exported (it shares the old stack's `wTARIProxyAdmin` `0x0CcfA16…4b8F`, which is not retired); once it is, `verify:wtari-package` passes with the new 84532 entry and the block is resolved.
-Don't publish 0.3.0 before then: `verify:wtari-package` passes without any 84532 entry too, and 0.3.0 must ship
-the new Base Sepolia addresses. `deploy:wtari` refuses to send a transaction on a chain with existing wTARI
-deployment or package records.
+([GUIDE.md](GUIDE.md), "Redeploy wTARI on Base Sepolia"). **Resolved 2026-12-06:** the new stack is deployed and exported (wTARI `0x9C41…503F`, controller `0xe191…F52D`, bridge `0xc7Ff…5FE7`, start block 68130631; it shares the old stack's `wTARIProxyAdmin` `0x0CcfA16…4b8F`, which is not retired), and `verify:wtari-package` passes with the new 84532 entry. `deploy:wtari` refuses to send a transaction on a chain with existing wTARI deployment or package records, except a proven `wTARIProxyAdmin` record at its CREATE2 address.
 
 From a committed checkout, run `npm run upgrade-calldata:wtari -- --chain <chainId> --contract <contractName>`
 with `wTARIBridge` or `wTARIController` to print the ProxyAdmin `upgradeAndCall` transaction. Set the configured

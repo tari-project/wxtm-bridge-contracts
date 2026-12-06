@@ -15,6 +15,7 @@
   "mintHighSafe": "0x64fa0cE14B9718fAF62648ab574970A3611D609f",
   "proxyAdminOwner": "0x7dC62F92f5D722BE995309Eb34A9BFF2eC25eE47",
   "confirmations": 5,
+  "bridgeStartBlock": 68130631,
   "referenceChainId": 11155111,
   "referenceRpcUrlEnv": "SEPOLIA_RPC_URL",
   "guardian": "0xEfaB5cFdB3F718a8D1a691C2d8b073c8841084F1",
