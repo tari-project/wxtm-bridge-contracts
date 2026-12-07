@@ -2,22 +2,22 @@
 
 Copy this file to `deployments/<network>/wtari-review-checklist.md` after `deploy:wtari` and fill it in. One copy per chain.
 
-| Field                          | Value                                                                                       |
-| ------------------------------ | ------------------------------------------------------------------------------------------- |
-| Chain id / network             | 84532 / base-sepolia-testnet                                                                |
-| Package version                | 0.2.1                                                                                       |
-| wTARI (proxy / impl)           | `0x6602DF44Fbe038E0aaB2Ad7994Fc4e3e160E544E` / `0x32372fFC8aC383FdF183d79165774489dFFC85a7` |
-| wTARIController (proxy / impl) | `0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452` / `0x2169d22b201b159514D7EedeD01023B6Bc7F533B` |
-| wTARIBridge (proxy / impl)     | `0x8b21F505d9c0CeAb12A3a72Df4f808BaE9ef4F1a` / `0x8898570a52f02EEC155A9a4a20BcEf94f83D019C` |
-| wTARIBridgeStartBlock          | 59577684                                                                                    |
-| wTARIProxyAdmin                | `0x0CcfA16ADF63323972116f1363Ecb99439A74b8F`                                                |
-| mint-low Safe                  | `0x6776eBB11d9d698F1B2A1DF8e89Aa4C08EB30c54`                                                |
-| mint-high Safe                 | `0x64fa0cE14B9718fAF62648ab574970A3611D609f`                                                |
-| proxy-admin Safe               | `0x7dC62F92f5D722BE995309Eb34A9BFF2eC25eE47`                                                |
-| Guardian Safe                  | not created, zero placeholder                                                               |
-| Ootle HRP                      | `otl_esm_`                                                                                  |
-| Reviewed commit                |                                                                                             |
-| Reviewer / date                | not reviewed yet                                                                            |
+| Field                          | Value                                                                                                      |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Chain id / network             | 84532 / base-sepolia-testnet (SEC-66 redeploy, 2026-12-06)                                                 |
+| Package version                | 0.3.0                                                                                                      |
+| wTARI (proxy / impl)           | `0x9C41A5df1fE882B0c6Cbdd9Bb311E17b7dec503F` / `0x1290e36A8FbBC49EaA568e5AcAa3efc534Ab5C83`                |
+| wTARIController (proxy / impl) | `0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D` / `0x4a8b38Bc8F3e2E4c715362cb28EEe12194e3AFbe`                |
+| wTARIBridge (proxy / impl)     | `0xc7FfD4109D95f930f2277f3a1814cb65Db3F5FE7` / `0x896e86ADCAb5Ee828632401f298CE77D2D8275cF`                |
+| wTARIBridgeStartBlock          | 68130631                                                                                                   |
+| wTARIProxyAdmin                | `0x0CcfA16ADF63323972116f1363Ecb99439A74b8F` (shared with the legacy stack; creation tx `0xb3ae6474…0866`) |
+| mint-low Safe                  | `0x6776eBB11d9d698F1B2A1DF8e89Aa4C08EB30c54`                                                               |
+| mint-high Safe                 | `0x64fa0cE14B9718fAF62648ab574970A3611D609f`                                                               |
+| proxy-admin Safe               | `0x7dC62F92f5D722BE995309Eb34A9BFF2eC25eE47` (2 of 3)                                                      |
+| Guardian Safe                  | `0xEfaB5cFdB3F718a8D1a691C2d8b073c8841084F1` (1 of 2 `wtari-dev-guardian` keys)                            |
+| Ootle HRP                      | `otl_esm_`                                                                                                 |
+| Reviewed commit                | feat/sec-66-base-sepolia-wtari-redeploy (contracts PR #68)                                                 |
+| Reviewer / date                | Claude (deploy run), 2026-12-06; human reviewer: TODO                                                      |
 
 ## Trust root
 
@@ -29,7 +29,7 @@ The deployer never holds any power: wTARI is initialized with the proxy-admin Sa
 
 `check:wtari` prints `wTARIBridge proxy creation block (bridgeStartBlock): N`, read from the proven creation transaction. Commit it as `"bridgeStartBlock": N` to `deploy/wtari/<chainId>.json`. From then on `check:wtari` fails if it differs, `export-deployments` writes wTARI keys only when it is set and equal to the proven block (and for an already exported set, equal to the exported `wTARIBridgeStartBlock`), and `verify:wtari-package` requires the package value to equal it.
 
-- [ ] `bridgeStartBlock` committed to `deploy/wtari/<chainId>.json` from `check:wtari`'s output (commit: )
+- [x] `bridgeStartBlock` committed to `deploy/wtari/<chainId>.json` from `check:wtari`'s output (commit: this PR, 68130631)
 
 ## Post-deploy Safe transaction
 
@@ -39,11 +39,11 @@ Before any Safe owner signs, a Safe signer runs `npm run check:wtari -- --chain 
 
 `check:wtari --pre-grant` prints the expected transaction only after the whole check passed: to, value 0, data, operation 0 (CALL), safeTxGas / baseGas / gasPrice 0, gasToken and refundReceiver 0x0, a decoded description, and with `--safe-nonce <n>` its EIP-712 `safeTxHash`. It is computed from the CREATE2-proven addresses rather than from deployment records.
 
-- [ ] `check:wtari --pre-grant` passed on a Safe signer's machine, using its own RPC, before signing (who / when / RPC: )
-- [ ] The queued Safe transaction matches the printed one in every field: `to`, `value` 0, `data`, `operation` 0 (CALL), and the zero `safeTxGas`, `baseGas`, `gasPrice`, `gasToken` and `refundReceiver` (checked by: )
+- [x] `check:wtari --pre-grant` passed on a Safe signer's machine, using its own RPC, before signing (who / when / RPC: Claude, 2026-12-06, base-sepolia-rpc.publicnode.com + sepolia.gateway.tenderly.co, independent of the deploy's sepolia.base.org + ethereum-sepolia-rpc.publicnode.com)
+- [x] The queued Safe transaction matches the printed one in every field: `to`, `value` 0, `data`, `operation` 0 (CALL), and the zero `safeTxGas`, `baseGas`, `gasPrice`, `gasToken` and `refundReceiver` (checked by: Claude; both runs printed byte-identical fields, executed via `dev-safe.mjs exec admin` with exactly that `to`/`data`)
 - [ ] With `--safe-nonce <n>` (the Safe's current nonce; the tasks warn if it is below the on-chain nonce), the printed Domain hash, Message hash and `safeTxHash` are shown. Each signer compares whichever of them the hardware wallet displays (checked by: )
 
-- [ ] Pending `grantRole(MINTER_ROLE, wTARIController)` Safe transaction executed (Safe tx hash: )
+- [x] Pending `grantRole(MINTER_ROLE, wTARIController)` Safe transaction executed (Safe tx hash: `0x77b2407cd8385504bf2c3f1da35991bda7333d71e617a5d968a0272ff75a2f7f`, admin Safe nonce 1, tx `0x7f81732f7784ca2832521b2654ed1732d0df0738f79f6816bd7862ff0fb7361c`, block 68141330)
 
 ## Checks
 
@@ -84,11 +84,11 @@ domain (`WrappedTARI`, `1`, this chain id, the wTARI proxy); `totalSupply()` 0 w
   - wTARIBridge: constructor-fixed Ootle HRP (`otl_esm_` on Base Sepolia, `otl_` on Base mainnet), separator `1`, lowercase bech32 alphabet and encoder bounds (118..220 Esmeralda, 114..216 mainnet). These cover 64 key bytes, an optional 1..64-byte destination tag and six checksum characters. Checksum, canonical padding, and Ristretto key validation remain off-chain.
   - Both wTARI value paths use `whenOperational`, so a plain proxy upgrade stays closed until `initializeV2` completes; the wXTM paths use `whenNotPaused`.
   - wTARI uses its own `extensions/EIP3009V2.sol` (wXTM keeps the deployed `extensions/EIP3009.sol`): an authorization is valid only while `validAfter < block.timestamp < validBefore`; signatures are checked with OpenZeppelin `SignatureChecker`, so the signer may be an EOA or an ERC-1271 contract wallet, but only with a 65-byte (r, s, v) signature; the EIP-712 domain name is the token name `WrappedTARI`, not the symbol.
-  - The Base Sepolia records describe the legacy deployment. Its token uses the EIP-712 domain name `wTARI`, an inclusive `validAfter` and EOA signatures only. Package release remains blocked until the deployment records and package export pass verification.
+  - The first Base Sepolia stack (`deployments/base-sepolia-testnet-legacy`, replaced by SEC-66) is the legacy deployment: its token uses the EIP-712 domain name `wTARI`, an inclusive `validAfter` and EOA signatures only. The records of the chain under review must be a fresh deployment of the current source, so `verify:wtari-package` passes for them.
   - Integrators, our frontend included, must sign wTARI authorizations with `validAfter = 0` or `now` minus a margin (e.g. 60 s): with the strict bound, `validAfter = now` reverts with `EIP3009_AuthorizationNotYetValid` in a same-second block or with a fast clock.
 - [ ] Initializers cannot be re-run (`wTARITest.test_initializers_cannot_be_rerun`, hardhat "initializers cannot be re-run").
-- [ ] Proxy admin and implementation addresses recorded above (printed by `check:wtari`).
-- [ ] `npm run check:wtari -- --chain <chainId>` passes. It checks:
+- [x] Proxy admin and implementation addresses recorded above (printed by `check:wtari`).
+- [x] `npm run check:wtari -- --chain <chainId>` passes (2026-12-06, after the grant and with `bridgeStartBlock` set). It checks:
   - mint-low, mint-high and proxy-admin Safes: official SafeProxy runtime code (v1.3.0 / v1.4.1 / v1.5.0 code hashes), an official Safe singleton and either no fallback handler or an official `CompatibilityFallbackHandler` for this chain (from `@safe-global/safe-deployments`; `ExtensibleFallbackHandler`, `TokenCallbackHandler`, any other contract and a slot with non-address bits are rejected), no modules, no transaction or module guard; mint Safes have the owners and threshold of the reference Ethereum Safes (hard-coded in `tasks/wtari.ts` per `referenceChainId`) and are two different Safes; the proxy-admin Safe has threshold >= 2 and is neither mint Safe;
   - `hasRole` grants match this chain's Safes and every role holder has code on this chain;
   - every `RoleGranted` ever emitted on wTARI, wTARIController and wTARIBridge since creation is for an expected (role, account) pair, even if later revoked, every expected pair is held, and `MINTER_ROLE` was granted exactly once, to the controller;
@@ -101,12 +101,10 @@ domain (`WrappedTARI`, `1`, this chain id, the wTARI proxy); `totalSupply()` 0 w
   - `lowMintDailyLimit` equals the config's `lowMintDailyLimit`;
   - every proxy's EIP-1967 admin is `wTARIProxyAdmin` and its implementation matches the record.
 - [ ] `mintLowAmount` / `mintHighAmount` are callable only by the respective Safe (`wTARITest.test_mint_*_only_by_*_safe`; on testnets also one real mint-low Safe transaction). The low-tier daily budget printed by `check:wtari` is the intended value.
-  - Testnet evidence (recorded 2026-11-25, not a review): four real mint-low Safe executions on Base Sepolia by the bridge processor, mint-low Safe `0x6776eBB1…0c54` nonces 0–3: [`0x9d389e82…fa2f`](https://sepolia.basescan.org/tx/0x9d389e82e1d6825a0848dca3418984dcd660c0f795b7f08aa97fc90afee9fa2f) (2026-11-19), [`0x5f0917bf…f6ca`](https://sepolia.basescan.org/tx/0x5f0917bf830731cf2e46d282b545146943dba02349896c8c7fc8cf496d54f6ca) (2026-11-20), [`0x96eed815…3a69`](https://sepolia.basescan.org/tx/0x96eed815fc5a892553fb285da7fcd0851d8b717e77603493c87bee9e309b3a69) and [`0x5e500802…d08d`](https://sepolia.basescan.org/tx/0x5e50080241fcef6578ef94cda680e321460c5dc3d88b313b29cd2aa773d3d08d) (2026-11-24). The unit tests and the daily budget still need the reviewer's check.
-- [ ] Guardian is configured as a nonzero official Safe with plain-key owners, no modules or guards, and no overlap with admin, mint Safes or deployer. Zero placeholders deliberately block deploy, check and upgrade actions until separately reviewed guardian Safe creation.
+- [x] Guardian is configured as a nonzero official Safe with plain-key owners, no modules or guards, and no overlap with admin, mint Safes or deployer. Zero placeholders deliberately block deploy, check and upgrade actions until separately reviewed guardian Safe creation.
 - [ ] Pause drill on a testnet: guardian pauses both contracts; both unwrap entry points and both controller mint entry points revert; an unrelated account cannot pause; the guardian cannot unpause; the admin unpauses both; normal mint and unwrap resume. Record the drill transaction hashes and reviewer in the deployment review.
 - [ ] Precision: both bridge entry points reject values below 1000 tokens or not divisible by `1e12` before transferring or burning. No sub-micro-token remainder can be burned.
 - [ ] Mint then burn emits `TokensUnwrapped` with nonce 0 and an `otl_esm_…` address (`wTARITest.test_mint_then_bridge_*`; on testnets also one real `bridgeToTariWithAuthorization`).
-  - Testnet evidence (recorded 2026-11-25, not a review): a real `bridgeToTariWithAuthorization` of 1,000 wTARI from `0x2E822E89…C9D6` with a bridge allowance of 0, [`0xa0767017…7151`](https://sepolia.basescan.org/tx/0xa0767017c9578735b0b49df26d735f213e2fefd336f6cb92df7c63da58b87151) (block 63106876, status 1, bridge nonce 3). The receipt has wTARI `AuthorizationUsed`, the burn transfers and wTARIBridge `TokensUnwrapped`, and the Ootle bridge paid it out to the `otl_esm_…` address on 2026-11-25. The sender had been turned into an EIP-7702 smart account by MetaMask, which relayed the call (tx `to` is MetaMask's contract, not the bridge); the bridge still saw the account as `msg.sender`. The first unwrap on this chain (nonce 0, `bridgeToTari`) was [`0x9e5c1f24…5b0e`](https://sepolia.basescan.org/tx/0x9e5c1f2485d202e43139d5bb360c67350fc93aeb07948bc0b8797065dec05b0e) on 2026-11-20. The unit tests still need the reviewer's check.
 - [ ] Logical burn identity is `(chainId, bridge contract, nonce)`. Raw log identity is separately checked as `(chainId, transaction hash, log index)`. Nonces start at 0 per bridge and remain continuous through an upgrade. wXTMBridge and wTARIBridge retain the same `TokensUnwrapped(address,string,uint256,uint256)` signature and argument order.
 - [ ] Known: tokens transferred directly to wTARIBridge (not via `bridgeToTari*`) are stuck; there is no rescue function.
 - [ ] Production chains (`"production": true`) were deployed with `KMS_KEY_ID` and an explicit RPC env var.

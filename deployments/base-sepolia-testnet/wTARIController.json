@@ -1,5 +1,5 @@
 {
-  "address": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+  "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
   "abi": [
     {
       "anonymous": false,
@@ -147,6 +147,21 @@
     },
     {
       "inputs": [],
+      "name": "EnforcedPause",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ExpectedPause",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidGuardian",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "InvalidInitialization",
       "type": "error"
     },
@@ -162,7 +177,17 @@
     },
     {
       "inputs": [],
+      "name": "NotProxyAdmin",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "UnauthorizedToMintThisAmount",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ZeroAddress",
       "type": "error"
     },
     {
@@ -189,6 +214,19 @@
         }
       ],
       "name": "LowMintDailyLimitSet",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "Paused",
       "type": "event"
     },
     {
@@ -267,8 +305,60 @@
       "type": "event"
     },
     {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "Unpaused",
+      "type": "event"
+    },
+    {
       "inputs": [],
       "name": "DEFAULT_ADMIN_ROLE",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "HIGH_MINTER_ROLE",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "LOW_MINTER_ROLE",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "PAUSER_ROLE",
       "outputs": [
         {
           "internalType": "bytes32",
@@ -363,12 +453,30 @@
           "type": "address"
         },
         {
+          "internalType": "address",
+          "name": "guardian",
+          "type": "address"
+        },
+        {
           "internalType": "uint256",
           "name": "_lowMintDailyLimit",
           "type": "uint256"
         }
       ],
       "name": "initialize",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "guardian",
+          "type": "address"
+        }
+      ],
+      "name": "initializeV2",
       "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"
@@ -449,6 +557,26 @@
       "type": "function"
     },
     {
+      "inputs": [],
+      "name": "pause",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "paused",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [
         {
           "internalType": "bytes32",
@@ -517,6 +645,13 @@
       "type": "function"
     },
     {
+      "inputs": [],
+      "name": "unpause",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
       "inputs": [
         {
           "internalType": "address",
@@ -538,35 +673,35 @@
       "type": "constructor"
     }
   ],
-  "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
+  "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
   "receipt": {
     "to": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
-    "from": "0x4B641cf963E01690639239C5570AAe70aD816ec1",
+    "from": "0x2038821D594e5eb5F46F90E86C64349A88769F8a",
     "contractAddress": null,
-    "transactionIndex": 2,
-    "gasUsed": "870906",
-    "logsBloom": "0x00200004000000202000000000040000400000000000000000000000000000000000000000000000000000000000000000000000000020000000100000000000000000000000000020000000000003000000000000000000020000000008000000000000020000000100000000000840000000800000000000100000000000000000000000000004000800000000200000000000001080000000010000800000000000000001000000000000000440000000000000000010001000000000000000000020000000000000080000000000000000000404000100000000000020100024008000000000000000000000000080000000000000000000000000000000",
-    "blockHash": "0x928114491e4fb64256d6540095fc1e8909991996233b1285c972a0719f09b80b",
-    "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
+    "transactionIndex": 3,
+    "gasUsed": "909391",
+    "logsBloom": "0x00200004000000202000000000040000400000800000000000000000000000000000000000000000000000000000000000000000000020100000100000000020000000000000000000000000004003000000000000000000020000000008000010000000020000000000000000000840000000800000000000110000000000000000000000000000000800000000208000000000001080000000010000800000000000000001000000000000000440000000000000000000001000000000000000000020000000000000080000000000000000000404000100002000000020000024000000000000080000000000000080000400200000000000000001000000",
+    "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81",
+    "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
     "logs": [
       {
-        "transactionIndex": 2,
-        "blockNumber": 59577622,
-        "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
-        "address": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+        "transactionIndex": 3,
+        "blockNumber": 68130563,
+        "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
+        "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
         "topics": [
           "0xbc7cd75a20ee27fd9adebab32041f755214dbc6bffa90cc0225b39da2e5c2d3b",
-          "0x0000000000000000000000002169d22b201b159514d7eeded01023b6bc7f533b"
+          "0x0000000000000000000000004a8b38bc8f3e2e4c715362cb28eee12194e3afbe"
         ],
         "data": "0x",
-        "logIndex": 0,
-        "blockHash": "0x928114491e4fb64256d6540095fc1e8909991996233b1285c972a0719f09b80b"
+        "logIndex": 1,
+        "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81"
       },
       {
-        "transactionIndex": 2,
-        "blockNumber": 59577622,
-        "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
-        "address": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+        "transactionIndex": 3,
+        "blockNumber": 68130563,
+        "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
+        "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
         "topics": [
           "0x2f8788117e7eff1d82e926ec794901d17c78024a50270940304540a733656f0d",
           "0x0000000000000000000000000000000000000000000000000000000000000000",
@@ -574,14 +709,14 @@
           "0x0000000000000000000000004e59b44847b379578588920ca78fbf26c0b4956c"
         ],
         "data": "0x",
-        "logIndex": 1,
-        "blockHash": "0x928114491e4fb64256d6540095fc1e8909991996233b1285c972a0719f09b80b"
+        "logIndex": 2,
+        "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81"
       },
       {
-        "transactionIndex": 2,
-        "blockNumber": 59577622,
-        "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
-        "address": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+        "transactionIndex": 3,
+        "blockNumber": 68130563,
+        "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
+        "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
         "topics": [
           "0x2f8788117e7eff1d82e926ec794901d17c78024a50270940304540a733656f0d",
           "0x3c40eae32a8df2fa515eb9de6b0cfde7b941c43a1a0f17d4dfe247264374ff28",
@@ -589,14 +724,14 @@
           "0x0000000000000000000000004e59b44847b379578588920ca78fbf26c0b4956c"
         ],
         "data": "0x",
-        "logIndex": 2,
-        "blockHash": "0x928114491e4fb64256d6540095fc1e8909991996233b1285c972a0719f09b80b"
+        "logIndex": 3,
+        "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81"
       },
       {
-        "transactionIndex": 2,
-        "blockNumber": 59577622,
-        "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
-        "address": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+        "transactionIndex": 3,
+        "blockNumber": 68130563,
+        "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
+        "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
         "topics": [
           "0x2f8788117e7eff1d82e926ec794901d17c78024a50270940304540a733656f0d",
           "0x5d495dfb0278474619ed1fdc4d8c47ed4348e615b8e6305d0294b6cd00a8bd5f",
@@ -604,55 +739,70 @@
           "0x0000000000000000000000004e59b44847b379578588920ca78fbf26c0b4956c"
         ],
         "data": "0x",
-        "logIndex": 3,
-        "blockHash": "0x928114491e4fb64256d6540095fc1e8909991996233b1285c972a0719f09b80b"
+        "logIndex": 4,
+        "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81"
       },
       {
-        "transactionIndex": 2,
-        "blockNumber": 59577622,
-        "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
-        "address": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+        "transactionIndex": 3,
+        "blockNumber": 68130563,
+        "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
+        "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
         "topics": [
           "0x41108bab567ebeeaef2d3e6108d2bc1786a19abf34aacca5212878e160441aac"
         ],
         "data": "0x0000000000000000000000000000000000000000000069e10de76676d0800000",
-        "logIndex": 4,
-        "blockHash": "0x928114491e4fb64256d6540095fc1e8909991996233b1285c972a0719f09b80b"
+        "logIndex": 5,
+        "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81"
       },
       {
-        "transactionIndex": 2,
-        "blockNumber": 59577622,
-        "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
-        "address": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+        "transactionIndex": 3,
+        "blockNumber": 68130563,
+        "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
+        "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
+        "topics": [
+          "0x2f8788117e7eff1d82e926ec794901d17c78024a50270940304540a733656f0d",
+          "0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a",
+          "0x000000000000000000000000efab5cfdb3f718a8d1a691c2d8b073c8841084f1",
+          "0x0000000000000000000000004e59b44847b379578588920ca78fbf26c0b4956c"
+        ],
+        "data": "0x",
+        "logIndex": 6,
+        "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81"
+      },
+      {
+        "transactionIndex": 3,
+        "blockNumber": 68130563,
+        "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
+        "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
         "topics": [
           "0xc7f505b2f371ae2175ee4913f4499e1f2633a7b5936321eed1cdaeb6115181d2"
         ],
-        "data": "0x0000000000000000000000000000000000000000000000000000000000000001",
-        "logIndex": 5,
-        "blockHash": "0x928114491e4fb64256d6540095fc1e8909991996233b1285c972a0719f09b80b"
+        "data": "0x000000000000000000000000000000000000000000000000000000000000000c",
+        "logIndex": 7,
+        "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81"
       },
       {
-        "transactionIndex": 2,
-        "blockNumber": 59577622,
-        "transactionHash": "0xc05f6d173c4f7030289cf437c20c2dd80e87db55653fb72701a5cd708dc4ab6d",
-        "address": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+        "transactionIndex": 3,
+        "blockNumber": 68130563,
+        "transactionHash": "0xc584003640b092fd71dd662fa21b226a39318fa85fbb8d386f45f12885c7198f",
+        "address": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
         "topics": [
           "0x7e644d79422f17c01e4894b5f4f588d331ebfa28653d42ae832dc59e38c9798f"
         ],
         "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ccfa16adf63323972116f1363ecb99439a74b8f",
-        "logIndex": 6,
-        "blockHash": "0x928114491e4fb64256d6540095fc1e8909991996233b1285c972a0719f09b80b"
+        "logIndex": 8,
+        "blockHash": "0xc3f8bbf115273150522a01e76ca5d2f7280552d51bc95d38f8d4d5285629ab81"
       }
     ],
-    "blockNumber": 59577622,
-    "cumulativeGasUsed": "965869",
+    "blockNumber": 68130563,
+    "cumulativeGasUsed": "1015810",
     "status": 1,
     "byzantium": true
   },
   "args": [
-    "0x2169d22b201b159514D7EedeD01023B6Bc7F533B",
+    "0x4a8b38Bc8F3e2E4c715362cb28EEe12194e3AFbe",
     "0x0CcfA16ADF63323972116f1363Ecb99439A74b8F",
-    "0xf7013ef60000000000000000000000006602df44fbe038e0aab2ad7994fc4e3e160e544e0000000000000000000000006776ebb11d9d698f1b2a1df8e89aa4c08eb30c5400000000000000000000000064fa0ce14b9718faf62648ab574970a3611d609f0000000000000000000000007dc62f92f5d722be995309eb34a9bff2ec25ee470000000000000000000000000000000000000000000069e10de76676d0800000"
+    "0x95b6ef0c0000000000000000000000009c41a5df1fe882b0c6cbdd9bb311e17b7dec503f0000000000000000000000006776ebb11d9d698f1b2a1df8e89aa4c08eb30c5400000000000000000000000064fa0ce14b9718faf62648ab574970a3611d609f0000000000000000000000007dc62f92f5d722be995309eb34a9bff2ec25ee47000000000000000000000000efab5cfdb3f718a8d1a691c2d8b073c8841084f10000000000000000000000000000000000000000000069e10de76676d0800000"
   ],
   "numDeployments": 1,
   "solcInputHash": "0e89febeebc7444140de8e67c9067d2c",
@@ -662,17 +812,18 @@
   "execute": {
     "methodName": "initialize",
     "args": [
-      "0x6602DF44Fbe038E0aaB2Ad7994Fc4e3e160E544E",
+      "0x9C41A5df1fE882B0c6Cbdd9Bb311E17b7dec503F",
       "0x6776eBB11d9d698F1B2A1DF8e89Aa4C08EB30c54",
       "0x64fa0cE14B9718fAF62648ab574970A3611D609f",
       "0x7dC62F92f5D722BE995309Eb34A9BFF2eC25eE47",
+      "0xEfaB5cFdB3F718a8D1a691C2d8b073c8841084F1",
       {
         "type": "BigNumber",
         "hex": "0x69e10de76676d0800000"
       }
     ]
   },
-  "implementation": "0x2169d22b201b159514D7EedeD01023B6Bc7F533B",
+  "implementation": "0x4a8b38Bc8F3e2E4c715362cb28EEe12194e3AFbe",
   "devdoc": {
     "details": "This contract implements a proxy that is upgradeable by an admin. To avoid https://medium.com/nomic-labs-blog/malicious-backdoors-in-ethereum-proxies-62629adf3357[proxy selector clashing], which can potentially be used in an attack, this contract uses the https://blog.openzeppelin.com/the-transparent-proxy-pattern/[transparent proxy pattern]. This pattern implies two things that go hand in hand: 1. If any account other than the admin calls the proxy, the call will be forwarded to the implementation, even if that call matches one of the admin functions exposed by the proxy itself. 2. If the admin calls the proxy, it can access the admin functions, but its calls will never be forwarded to the implementation. If the admin tries to call a function on the implementation it will fail with an error that says \"admin cannot fallback to proxy target\". These properties mean that the admin account can only be used for admin actions like upgrading the proxy or changing the admin, so it's best if it's a dedicated account that is not used for anything else. This will avoid headaches due to sudden errors when trying to call a function from the proxy implementation. Our recommendation is for the dedicated account to be an instance of the {ProxyAdmin} contract. If set up this way, you should think of the `ProxyAdmin` instance as the real administrative interface of your proxy.",
     "kind": "dev",

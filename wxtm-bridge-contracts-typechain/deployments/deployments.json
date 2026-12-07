@@ -12,17 +12,17 @@
     "wXTM_Proxy": "0xfD36fA88bb3feA8D1264fc89d70723b6a2B56958"
   },
   "84532": {
-    "wTARI": "0x6602DF44Fbe038E0aaB2Ad7994Fc4e3e160E544E",
-    "wTARIBridge": "0x8b21F505d9c0CeAb12A3a72Df4f808BaE9ef4F1a",
-    "wTARIBridge_Implementation": "0x8898570a52f02EEC155A9a4a20BcEf94f83D019C",
-    "wTARIBridge_Proxy": "0x8b21F505d9c0CeAb12A3a72Df4f808BaE9ef4F1a",
-    "wTARIController": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
-    "wTARIController_Implementation": "0x2169d22b201b159514D7EedeD01023B6Bc7F533B",
-    "wTARIController_Proxy": "0xDc9A42Fb12Ff0De7ac26E688AB47011Fea8cD452",
+    "wTARI": "0x9C41A5df1fE882B0c6Cbdd9Bb311E17b7dec503F",
+    "wTARIBridge": "0xc7FfD4109D95f930f2277f3a1814cb65Db3F5FE7",
+    "wTARIBridge_Implementation": "0x896e86ADCAb5Ee828632401f298CE77D2D8275cF",
+    "wTARIBridge_Proxy": "0xc7FfD4109D95f930f2277f3a1814cb65Db3F5FE7",
+    "wTARIController": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
+    "wTARIController_Implementation": "0x4a8b38Bc8F3e2E4c715362cb28EEe12194e3AFbe",
+    "wTARIController_Proxy": "0xe191fdF3CBCb8a9cd20cC1D876cF0b8ac452F52D",
     "wTARIProxyAdmin": "0x0CcfA16ADF63323972116f1363Ecb99439A74b8F",
-    "wTARI_Implementation": "0x32372fFC8aC383FdF183d79165774489dFFC85a7",
-    "wTARI_Proxy": "0x6602DF44Fbe038E0aaB2Ad7994Fc4e3e160E544E",
-    "wTARIBridgeStartBlock": 59577684
+    "wTARI_Implementation": "0x1290e36A8FbBC49EaA568e5AcAa3efc534Ab5C83",
+    "wTARI_Proxy": "0x9C41A5df1fE882B0c6Cbdd9Bb311E17b7dec503F",
+    "wTARIBridgeStartBlock": 68130631
   },
   "11155111": {
     "DefaultProxyAdmin": "0x58ba3e8EDe564CbC0E8Fa2D381bF1Ae7b5Cf12C0",
