@@ -135,6 +135,7 @@ const config: HardhatUserConfig & { etherscan: { apiKey?: string } } = {
         // Guardian Safe holding PAUSER_ROLE on wXTMBridge and wXTMController (see utils/admin.ts). No default and
         // no entry until the owner creates the Safe on that chain: wXTMBridge/wXTMController deploys refuse to run.
         guardian: {
+            mainnet: '0xE438EEbD352B2a21aA4FD2b3284e1963A457DC71', // guardian Safe, 1 of 1
             // Dev guardian Safe, 1 of 3 wxtm-dev-safe-signer KMS keys (infra scripts/dev-safe/safes.json "guardian").
             'sepolia-testnet': '0xA37f087C223b4c00ef5b752C6BDBEb7E927BfB8B',
         },
