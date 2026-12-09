@@ -67,6 +67,10 @@ describe('wTARI config files', function () {
         expect(networkForChain('84532')).to.equal('base-sepolia-testnet')
         expect(networkForChain('8453')).to.equal('base-mainnet')
         expect(() => networkForChain('1')).to.throw('No wTARI config for chain 1')
+        expect(() => networkForChain('0')).to.throw('Invalid chainId "0": must be a positive integer')
+        expect(() => networkForChain('../../package')).to.throw(
+            'Invalid chainId "../../package": must be a positive integer'
+        )
     })
 
     it('point the Base explorers at the Etherscan V2 API', function () {
