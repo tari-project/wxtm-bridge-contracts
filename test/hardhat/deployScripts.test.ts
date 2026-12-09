@@ -117,4 +117,67 @@ describe('deploy/wxtm scripts', function () {
         await record('initializeV7')
         await deployWxtm(scriptHre)
     })
+
+    it('0_wXTM refuses a recorded deployment with no on-chain bytecode, missing execute metadata, or bad initialAdmin', async function () {
+        await deployments.fixture(['none'])
+        const [deployer, admin] = await hre.ethers.getSigners()
+        const scriptHre = Object.assign(Object.create(hre), {
+            getNamedAccounts: async () => ({ deployer: deployer.address, admin: admin.address }),
+        }) as HardhatRuntimeEnvironment
+
+        // Recorded address with no deployed bytecode on-chain (even for legacy initializeV7).
+        const emptyAddress = '0x' + '9'.repeat(40)
+        await deployments.save('wXTM', {
+            address: emptyAddress,
+            abi: [],
+            execute: { methodName: 'initializeV7', args: ['WrappedXTM', 'wXTM', '7', admin.address] },
+        })
+        let noCodeError: Error | undefined
+        await deployWxtm(scriptHre).catch((e: Error) => (noCodeError = e))
+        expect(noCodeError?.message).to.match(/wXTM.*has no contract code/)
+
+        // Recorded contract with code, but missing `execute` metadata (incomplete/corrupt record).
+        const deployedStandIn = (
+            await deployments.deploy('wXTMCodeStandIn', { contract: 'wXTMBridge', from: deployer.address })
+        ).address
+        await deployments.save('wXTM', {
+            address: deployedStandIn,
+            abi: [],
+        })
+        let missingExecError: Error | undefined
+        await deployWxtm(scriptHre).catch((e: Error) => (missingExecError = e))
+        expect(missingExecError?.message).to.match(/wXTM.*missing valid initializer metadata/)
+
+        // initializeV1 record with malformed/zero initialAdmin argument.
+        await deployments.save('wXTM', {
+            address: deployedStandIn,
+            abi: [],
+            execute: { methodName: 'initializeV1', args: ['WrappedXTM', 'wXTM', '1', ethers.constants.AddressZero] },
+        })
+        let zeroAdminError: Error | undefined
+        await deployWxtm(scriptHre).catch((e: Error) => (zeroAdminError = e))
+        expect(zeroAdminError?.message).to.match(/wXTM.*invalid initial admin/)
+    })
+
+    it('0_wXTM refuses a fresh deploy when network config lacks eid or EndpointV2 has no code', async function () {
+        await deployments.fixture(['none'])
+        const [deployer, admin] = await hre.ethers.getSigners()
+
+        const noEidHre = Object.assign(Object.create(hre), {
+            network: { ...hre.network, name: 'custom-no-eid', config: { ...hre.network.config, eid: undefined } },
+            getNamedAccounts: async () => ({ deployer: deployer.address, admin: admin.address }),
+        }) as HardhatRuntimeEnvironment
+        let noEidError: Error | undefined
+        await deployWxtm(noEidHre).catch((e: Error) => (noEidError = e))
+        expect(noEidError?.message).to.match(/No LayerZero eid configured for network "custom-no-eid"/)
+
+        // Known eid (Sepolia 40161), but EndpointV2 has no code on local Hardhat chain.
+        const noEndpointCodeHre = Object.assign(Object.create(hre), {
+            network: { ...hre.network, name: 'local-sepolia-fork', config: { ...hre.network.config, eid: 40161 } },
+            getNamedAccounts: async () => ({ deployer: deployer.address, admin: admin.address }),
+        }) as HardhatRuntimeEnvironment
+        let noEndpointCodeError: Error | undefined
+        await deployWxtm(noEndpointCodeHre).catch((e: Error) => (noEndpointCodeError = e))
+        expect(noEndpointCodeError?.message).to.match(/LayerZero EndpointV2.*has no contract code/)
+    })
 })

@@ -18,23 +18,52 @@ const baseSepoliaContract: OmniPointHardhat = {
     contractName: 'wXTM',
 }
 
-// Gas for OFT._lzReceive on each destination chain. No default: profile it on that chain (`npm run gas:lzReceive`,
-// README "Estimating lzReceive and lzCompose Gas Usage"), add a margin and commit the value for review.
+// Gas for OFT._lzReceive on each destination chain for plain transfers (SEND, msgType 1) and composed transfers
+// (SEND_AND_CALL, msgType 2, which also executes endpoint.sendCompose inside _lzReceive). No default: profile both on
+// that chain (`npm run gas:lzReceive`, README "Estimating lzReceive and lzCompose Gas Usage"), add a margin and commit
+// the values for review.
 const LZ_RECEIVE_GAS: Partial<Record<EndpointId, number>> = {}
+const LZ_RECEIVE_SEND_AND_CALL_GAS: Partial<Record<EndpointId, number>> = {}
 
-function enforcedOptions(destination: OmniPointHardhat): OAppEnforcedOption[] {
-    const gas = LZ_RECEIVE_GAS[destination.eid]
-    if (!gas) {
+export interface LayerZeroWiringOptions {
+    lzReceiveGas?: Partial<Record<EndpointId, number>>
+    lzReceiveSendAndCallGas?: Partial<Record<EndpointId, number>>
+    fetchMetadata?: () => Promise<unknown>
+}
+
+function enforcedOptions(
+    destination: OmniPointHardhat,
+    lzReceiveGas: Partial<Record<EndpointId, number>>,
+    lzReceiveSendAndCallGas: Partial<Record<EndpointId, number>>
+): OAppEnforcedOption[] {
+    const gas = lzReceiveGas[destination.eid]
+    if (gas === undefined) {
         throw new Error(`layerzero.config.ts: set the profiled LZ_RECEIVE_GAS for eid ${destination.eid} before wiring`)
     }
-    return [{ msgType: 1, optionType: ExecutorOptionType.LZ_RECEIVE, gas, value: 0 }]
+    if (!Number.isSafeInteger(gas) || gas <= 0) {
+        throw new Error(
+            `layerzero.config.ts: LZ_RECEIVE_GAS for eid ${destination.eid} must be a positive safe integer, got ${gas}`
+        )
+    }
+    const sendAndCallGas = lzReceiveSendAndCallGas[destination.eid]
+    if (sendAndCallGas === undefined || !Number.isSafeInteger(sendAndCallGas) || sendAndCallGas < gas) {
+        throw new Error(
+            `layerzero.config.ts: set the profiled LZ_RECEIVE_SEND_AND_CALL_GAS (>= LZ_RECEIVE_GAS) for eid ${destination.eid} before wiring`
+        )
+    }
+    return [
+        { msgType: 1, optionType: ExecutorOptionType.LZ_RECEIVE, gas, value: 0 },
+        { msgType: 2, optionType: ExecutorOptionType.LZ_RECEIVE, gas: sendAndCallGas, value: 0 },
+    ]
 }
 
 // Two required DVNs from different operators, so one compromised verifier cannot forge a mint. Both are available on
 // Ethereum, Base, Sepolia and Base Sepolia (LayerZero metadata).
 const REQUIRED_DVNS = ['LayerZero Labs', 'Horizen']
 
-export default async function () {
+export default async function (options: LayerZeroWiringOptions = {}) {
+    const lzReceiveGas = options.lzReceiveGas ?? LZ_RECEIVE_GAS
+    const lzReceiveSendAndCallGas = options.lzReceiveSendAndCallGas ?? LZ_RECEIVE_SEND_AND_CALL_GAS
     // Declared pathways are bidirectional: [A, B] also wires B to A.
     const pathways: TwoWayConfig[] = [
         [
@@ -42,10 +71,16 @@ export default async function () {
             baseSepoliaContract, // Chain B contract
             [REQUIRED_DVNS, []], // [ requiredDVN[], [ optionalDVN[], threshold ] ]
             [15, 10], // [A to B confirmations, B to A confirmations]
-            [enforcedOptions(baseSepoliaContract), enforcedOptions(sepoliaContract)], // gas on B, gas on A
+            [
+                enforcedOptions(baseSepoliaContract, lzReceiveGas, lzReceiveSendAndCallGas),
+                enforcedOptions(sepoliaContract, lzReceiveGas, lzReceiveSendAndCallGas),
+            ], // gas on B, gas on A
         ],
     ]
-    const connections = await generateConnectionsConfig(pathways)
+    const connections = await generateConnectionsConfig(
+        pathways,
+        options.fetchMetadata ? { fetchMetadata: options.fetchMetadata as never } : undefined
+    )
     return {
         contracts: [{ contract: sepoliaContract }, { contract: baseSepoliaContract }],
         connections,

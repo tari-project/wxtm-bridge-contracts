@@ -15,24 +15,22 @@ import {
 import { localDeploymentAddresses, readManifest, updateManifestEntry } from '../../utils/deployments-manifest'
 
 async function exportDeploymentsAddresses(path_directory: string) {
-    //@ts-ignore
-    const chainId = await hre.getChainId()
+    const chainId = String(await hre.getChainId())
 
     // Only the committed records in deployments/<network>: hre.deployments.all() also returns LayerZero's
     // external deployments (whose DefaultProxyAdmin overrides ours).
     const networkDir = path.join('deployments', hre.network.name)
     const chainIdFile = path.join(networkDir, '.chainId')
-    if (!fs.existsSync(chainIdFile) || fs.readFileSync(chainIdFile, 'utf8').trim() !== String(chainId)) {
+    if (!fs.existsSync(chainIdFile) || fs.readFileSync(chainIdFile, 'utf8').trim() !== chainId) {
         throw new Error(`${chainIdFile} is missing or is not chain ${chainId}`)
     }
     const addresses = localDeploymentAddresses(networkDir)
 
-    if (!fs.existsSync(path_directory)) {
-        fs.mkdirSync(path_directory)
-    }
-    const file = `${path_directory}/deployments.json`
+    fs.mkdirSync(path_directory, { recursive: true })
+    const file = path.join(path_directory, 'deployments.json')
     // Snapshot of this chain's entry; the file is re-read under a lock before writing (see below).
-    const previousEntry = readManifest<ExportedEntry>(file)[chainId]
+    const manifest = readManifest<ExportedEntry>(file)
+    const previousEntry = Object.prototype.hasOwnProperty.call(manifest, chainId) ? manifest[chainId] : undefined
     const previous: ExportedEntry = previousEntry ?? {}
 
     const configuredStartBlock = hasWtariConfig(Number(chainId))
@@ -49,7 +47,7 @@ async function exportDeploymentsAddresses(path_directory: string) {
     if (wtariFailed) console.warn(`WARNING: new wTARI entries for chain ${chainId} were not exported.`)
 
     // Other chains may have been exported concurrently: merge under a lock and replace the file atomically.
-    await updateManifestEntry(file, String(chainId), previousEntry, entry)
+    await updateManifestEntry(file, chainId, previousEntry, entry)
     if (wtariFailed) process.exitCode = 1
 }
 

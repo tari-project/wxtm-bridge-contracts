@@ -20,13 +20,28 @@ export interface LockOptions {
 }
 
 const DEFAULTS: Required<LockOptions> = { timeoutMs: 60_000, staleMs: 30_000, pollMs: 50 }
+const POSITIVE_CHAIN_ID = /^[1-9]\d*$/
+const NONZERO_HEX_ADDRESS = /^0x(?!0{40}$)[0-9a-fA-F]{40}$/
+
+// Own keys only: `in` also sees inherited keys such as constructor, toString or __proto__.
+const hasOwn = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key)
+
+function isPlainRecord(value: unknown): value is { [key: string]: unknown } {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 export function readManifest<T>(file: string): Manifest<T> {
-    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+    if (!fs.existsSync(file)) return {}
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!isPlainRecord(parsed)) {
+        throw new Error(`${file}: deployments.json is not an object of chain entries`)
+    }
+    return parsed as Manifest<T>
 }
 
 /** Writes `file` via a temp file in the same directory, fsync and rename, so readers never see a partial file. */
 export function writeFileAtomic(file: string, contents: string) {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
     const tmp = path.join(
         path.dirname(file),
         `.${path.basename(file)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
@@ -84,6 +99,7 @@ function isStale(lockFile: string, contents: string, staleMs: number) {
  * lock taken in between, it is put back.
  */
 export async function withFileLock<R>(file: string, fn: () => R | Promise<R>, options: LockOptions = {}): Promise<R> {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
     const { timeoutMs, staleMs, pollMs } = { ...DEFAULTS, ...options }
     const lockFile = `${file}.lock`
     const token = `${process.pid}:${os.hostname()}:${randomBytes(8).toString('hex')}`
@@ -147,11 +163,15 @@ export async function updateManifestEntry<T>(
     entry: T,
     options?: LockOptions
 ) {
+    if (!POSITIVE_CHAIN_ID.test(chainId)) {
+        throw new Error(`${file}: ${chainId} is not a positive decimal chain id`)
+    }
     await withFileLock(
         file,
         () => {
             const current = readManifest<T>(file)
-            if (JSON.stringify(current[chainId]) !== JSON.stringify(previous)) {
+            const currentEntry = hasOwn(current, chainId) ? current[chainId] : undefined
+            if (JSON.stringify(currentEntry) !== JSON.stringify(previous)) {
                 throw new Error(
                     `${file}: the entry for chain ${chainId} changed while this export ran (concurrent export of the same chain); re-run the export`
                 )
@@ -182,9 +202,6 @@ export const WTARI_RECORD_NAMES = [
 /** The only key a package entry may carry beyond the committed deployment records (written by export-deployments). */
 export const PACKAGE_EXTRA_KEYS = ['wTARIBridgeStartBlock']
 
-// Own keys only: `in` also sees inherited keys such as constructor, toString or __proto__.
-const hasOwn = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key)
-
 /**
  * Addresses of the committed hardhat-deploy records in one network directory (`deployments/<network>/*.json`),
  * by record name. Only these records belong in the package: hardhat-deploy's `deployments.all()` also returns
@@ -193,13 +210,19 @@ const hasOwn = (object: object, key: string) => Object.prototype.hasOwnProperty.
 export function localDeploymentAddresses(networkDir: string): { [name: string]: string } {
     const addresses: { [name: string]: string } = {}
     for (const file of fs.readdirSync(networkDir).sort()) {
-        if (!file.endsWith('.json') || !fs.statSync(path.join(networkDir, file)).isFile()) continue
-        const { address } = JSON.parse(fs.readFileSync(path.join(networkDir, file), 'utf8'))
-        if (typeof address !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
-            throw new Error(`${path.join(networkDir, file)} has no valid address`)
+        if (!file.endsWith('.json')) continue
+        const filePath = path.join(networkDir, file)
+        const stat = fs.lstatSync(filePath)
+        if (stat.isSymbolicLink()) throw new Error(`${filePath} is a symlink`)
+        if (!stat.isFile()) continue
+        const { address } = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+        if (typeof address !== 'string' || !NONZERO_HEX_ADDRESS.test(address)) {
+            throw new Error(`${filePath} has no valid address`)
         }
         const name = path.basename(file, '.json')
-        if (name === '__proto__') throw new Error(`${path.join(networkDir, file)}: invalid record name`)
+        if (name === '__proto__' || name === 'prototype' || hasOwn(Object.prototype, name)) {
+            throw new Error(`${filePath}: invalid record name`)
+        }
         addresses[name] = address
     }
     return addresses
@@ -209,10 +232,18 @@ export function localDeploymentAddresses(networkDir: string): { [name: string]: 
 export function localDeploymentChains(deploymentsDir: string) {
     const chains: { [chainId: string]: string[] } = {}
     for (const network of fs.readdirSync(deploymentsDir).sort()) {
-        const chainIdFile = path.join(deploymentsDir, network, '.chainId')
+        const networkDir = path.join(deploymentsDir, network)
+        const netStat = fs.lstatSync(networkDir)
+        if (netStat.isSymbolicLink()) throw new Error(`${networkDir} is a symlink`)
+        if (!netStat.isDirectory()) continue
+        const chainIdFile = path.join(networkDir, '.chainId')
         if (!fs.existsSync(chainIdFile)) continue
+        const chainStat = fs.lstatSync(chainIdFile)
+        if (chainStat.isSymbolicLink() || !chainStat.isFile()) {
+            throw new Error(`${chainIdFile} is not a regular file`)
+        }
         const chainId = fs.readFileSync(chainIdFile, 'utf8').trim()
-        if (!/^\d+$/.test(chainId)) throw new Error(`${chainIdFile}: ${chainId} is not a decimal chain id`)
+        if (!POSITIVE_CHAIN_ID.test(chainId)) throw new Error(`${chainIdFile}: ${chainId} is not a decimal chain id`)
         ;(chains[chainId] ??= []).push(network)
     }
     return chains
@@ -227,7 +258,7 @@ export function packageDeploymentProblems(
     manifest: Manifest<{ [key: string]: string | number }>,
     deploymentsDir: string
 ) {
-    if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) {
+    if (!isPlainRecord(manifest)) {
         return ['deployments.json is not an object of chain entries']
     }
     const problems: string[] = []
@@ -242,11 +273,11 @@ export function packageDeploymentProblems(
             continue
         }
         const entry: unknown = manifest[chainId]
-        if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+        if (!isPlainRecord(entry)) {
             problems.push(`chain ${chainId}: entry is not an object`)
             continue
         }
-        const values = entry as { [key: string]: unknown }
+        const values = entry
         const local = localDeploymentAddresses(path.join(deploymentsDir, networks[0]))
         for (const [name, address] of Object.entries(local)) {
             if (!hasOwn(values, name)) problems.push(`chain ${chainId}: missing ${name}`)
@@ -256,14 +287,18 @@ export function packageDeploymentProblems(
         }
         for (const key of Object.keys(values)) {
             if (PACKAGE_EXTRA_KEYS.includes(key)) {
-                if (typeof values[key] !== 'number') problems.push(`chain ${chainId}: ${key} is not a number`)
+                if (typeof values[key] !== 'number') {
+                    problems.push(`chain ${chainId}: ${key} is not a number`)
+                } else if (!Number.isSafeInteger(values[key]) || (values[key] as number) <= 0) {
+                    problems.push(`chain ${chainId}: ${key} is not a positive safe integer`)
+                }
             } else if (!hasOwn(local, key)) {
                 problems.push(`chain ${chainId}: ${key} has no deployments/${networks[0]}/${key}.json`)
             }
         }
     }
     for (const chainId of Object.keys(manifest)) {
-        if (!/^\d+$/.test(chainId)) problems.push(`chain ${chainId}: not a decimal chain id`)
+        if (!POSITIVE_CHAIN_ID.test(chainId)) problems.push(`chain ${chainId}: not a decimal chain id`)
         else if (!hasOwn(chains, chainId)) {
             problems.push(`chain ${chainId}: no deployments/<network> directory with this .chainId`)
         }
@@ -274,29 +309,51 @@ export function packageDeploymentProblems(
 /**
  * Offline check of the wTARI keys in the package's deployments.json against deploy/wtari/<chainId>.json (Node
  * builtins only, so the publish workflow's check job can run it): every chain with wTARI* keys has exactly
- * WTARI_RECORD_NAMES plus wTARIBridgeStartBlock, a config file, and a config bridgeStartBlock equal to
- * wTARIBridgeStartBlock. The CREATE2 address recomputation is in wtariPackageProblems (tasks/wtari.ts).
+ * WTARI_RECORD_NAMES plus wTARIBridgeStartBlock, valid non-zero proxy/contract addresses, a config file, and a
+ * config bridgeStartBlock equal to wTARIBridgeStartBlock; and every config file with bridgeStartBlock is present
+ * in deployments.json. The CREATE2 address recomputation is in wtariPackageProblems (tasks/wtari.ts).
  */
 export function wtariStartBlockProblems(manifest: unknown, wtariConfigDir: string) {
-    if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) {
+    if (!isPlainRecord(manifest)) {
         return ['deployments.json is not an object of chain entries']
     }
     const problems: string[] = []
     const wanted = [...WTARI_RECORD_NAMES, 'wTARIBridgeStartBlock'].sort()
+    const seenWtariChains = new Set<string>()
     for (const [chainId, entry] of Object.entries(manifest)) {
-        if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
-        const values = entry as { [key: string]: unknown }
+        if (!isPlainRecord(entry)) {
+            problems.push(`chain ${chainId}: entry is not an object`)
+            continue
+        }
+        const values = entry
         const keys = Object.keys(values)
             .filter((key) => key.startsWith('wTARI'))
             .sort()
         if (keys.length === 0) continue
-        if (JSON.stringify(keys) !== JSON.stringify(wanted)) {
+        seenWtariChains.add(chainId)
+        const exactKeySet = JSON.stringify(keys) === JSON.stringify(wanted)
+        if (!exactKeySet) {
             problems.push(`chain ${chainId}: wTARI keys ${keys.join(', ')} are not exactly ${wanted.join(', ')}`)
         }
         const configFile = path.join(wtariConfigDir, `${chainId}.json`)
-        if (!/^\d+$/.test(chainId) || !fs.existsSync(configFile)) {
+        if (!POSITIVE_CHAIN_ID.test(chainId) || !fs.existsSync(configFile)) {
             problems.push(`chain ${chainId}: has wTARI keys but no deploy/wtari/${chainId}.json`)
             continue
+        }
+        if (exactKeySet) {
+            for (const key of WTARI_RECORD_NAMES) {
+                if (typeof values[key] !== 'string' || !NONZERO_HEX_ADDRESS.test(values[key] as string)) {
+                    problems.push(`chain ${chainId}: ${key} is not a valid non-zero address`)
+                }
+            }
+            for (const base of ['wTARI', 'wTARIController', 'wTARIBridge'] as const) {
+                const proxyKey = `${base}_Proxy`
+                if (values[base] !== values[proxyKey]) {
+                    problems.push(
+                        `chain ${chainId}: ${base} (${values[base]}) does not match ${proxyKey} (${values[proxyKey]})`
+                    )
+                }
+            }
         }
         const { bridgeStartBlock } = JSON.parse(fs.readFileSync(configFile, 'utf8'))
         if (!Number.isInteger(bridgeStartBlock) || bridgeStartBlock <= 0) {
@@ -305,6 +362,21 @@ export function wtariStartBlockProblems(manifest: unknown, wtariConfigDir: strin
             problems.push(
                 `chain ${chainId}: wTARIBridgeStartBlock ${values.wTARIBridgeStartBlock} is not deploy/wtari/${chainId}.json's ${bridgeStartBlock}`
             )
+        }
+    }
+    if (fs.existsSync(wtariConfigDir)) {
+        for (const file of fs.readdirSync(wtariConfigDir).sort()) {
+            if (!file.endsWith('.json')) continue
+            const chainId = path.basename(file, '.json')
+            if (!POSITIVE_CHAIN_ID.test(chainId) || seenWtariChains.has(chainId)) continue
+            const configPath = path.join(wtariConfigDir, file)
+            if (!fs.lstatSync(configPath).isFile()) continue
+            const { bridgeStartBlock } = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+            if (bridgeStartBlock !== undefined) {
+                problems.push(
+                    `chain ${chainId}: deploy/wtari/${file} sets bridgeStartBlock ${bridgeStartBlock}, but deployments.json has no wTARI keys`
+                )
+            }
         }
     }
     return problems

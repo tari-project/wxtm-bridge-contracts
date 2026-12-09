@@ -27,6 +27,9 @@ const deploy: DeployFunction = async (hre) => {
     // initializeV1 runs in the proxy constructor; never go on with a proxy that is not initialised to the admin, also
     // on a rerun after a failed deploy (hardhat-deploy has saved the record by then).
     const assertInitialised = async (address: string, initialAdmin: string) => {
+        if (!initialAdmin || !ethers.utils.isAddress(initialAdmin) || initialAdmin === ethers.constants.AddressZero) {
+            throw new Error(`${contractName} proxy ${address}: invalid initial admin ${String(initialAdmin)}`)
+        }
         if (!(await hasRole(hre, address, ethers.constants.HashZero, initialAdmin))) {
             throw new Error(
                 `${contractName} proxy ${address}: admin ${initialAdmin} lacks DEFAULT_ADMIN_ROLE (not initialised to the admin)`
@@ -37,41 +40,37 @@ const deploy: DeployFunction = async (hre) => {
     // wXTM is never upgraded from this repo (contracts/wXTM.sol is the mainnet implementation's source, see README).
     const existing = await deployments.getOrNull(contractName)
     if (existing) {
+        if ((await hre.ethers.provider.getCode(existing.address)) === '0x') {
+            throw new Error(`${contractName} proxy ${existing.address} on "${hre.network.name}" has no contract code`)
+        }
         // Only this repo's build is checked, against the admin it was initialised with; the testnet records are older
         // test builds (initializeV7) whose admin or implementation has since changed.
         // hardhat-deploy records `execute` but its Deployment type leaves it out.
-        const { execute } = existing as { execute?: { methodName: string; args: string[] } }
+        const { execute } = existing as { execute?: { methodName?: string; args?: string[] } }
         if (execute?.methodName === 'initializeV1') {
-            await assertInitialised(existing.address, execute.args[3])
+            await assertInitialised(existing.address, execute.args?.[3] ?? '')
+        } else if (typeof execute?.methodName === 'string' && /^initializeV\d+$/.test(execute.methodName)) {
+            console.log(`wXTM ${existing.address} is not this repo's build (${execute.methodName}); not checked`)
         } else {
-            console.log(`wXTM ${existing.address} is not this repo's build (${execute?.methodName}); not checked`)
+            throw new Error(
+                `${contractName} proxy ${existing.address} on "${hre.network.name}" is missing valid initializer metadata (${String(execute?.methodName)})`
+            )
         }
         console.log(`wXTM already deployed at ${existing.address}; not touched`)
         return
     }
     await assertNotListedElsewhere(hre, contractName)
 
-    // This is an external deployment pulled in from @layerzerolabs/lz-evm-sdk-v2
-    //
-    // @layerzerolabs/toolbox-hardhat takes care of plugging in the external deployments
-    // from @layerzerolabs packages based on the configuration in your hardhat config
-    //
-    // For this to work correctly, your network config must define an eid property
-    // set to `EndpointId` as defined in @layerzerolabs/lz-definitions
-    //
-    // For example:
-    //
-    // networks: {
-    //   fuji: {
-    //     ...
-    //     eid: EndpointId.AVALANCHE_V2_TESTNET
-    //   }
-    // }
-
-    const eid = hre.network.config.eid as EndpointId
+    const eid = hre.network.config.eid as EndpointId | undefined
+    if (typeof eid !== 'number' || !Number.isInteger(eid) || eid <= 0) {
+        throw new Error(`No LayerZero eid configured for network "${hre.network.name}"`)
+    }
     const lzNetworkName = endpointIdToNetwork(eid)
 
     const { address } = getDeploymentAddressAndAbi(lzNetworkName, 'EndpointV2')
+    if (!address || !ethers.utils.isAddress(address) || (await hre.ethers.provider.getCode(address)) === '0x') {
+        throw new Error(`LayerZero EndpointV2 ${String(address)} on "${hre.network.name}" has no contract code`)
+    }
     console.log('Lz Address: ', address)
 
     const salt = ethers.utils.id('wXTM-v0.0.1')
