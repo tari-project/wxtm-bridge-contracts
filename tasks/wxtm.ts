@@ -46,6 +46,9 @@ export const SETUP_VERSION: { [name in Name]: bigint } = { wXTMBridge: 102n, wXT
  * with its own named accounts.
  */
 export async function upgradeCalldataAction(args: Args, hre: HardhatRuntimeEnvironment) {
+    if (args.check && args.deployImplementation) {
+        throw new Error('--check and --deploy-implementation are mutually exclusive')
+    }
     if (!['wXTMController', 'wXTMBridge'].includes(args.contract)) {
         throw new Error('--contract must be wXTMController or wXTMBridge')
     }
@@ -71,23 +74,19 @@ export async function upgradeCalldataAction(args: Args, hre: HardhatRuntimeEnvir
         ['function owner() view returns (address)'],
         hre.ethers.provider
     ).owner()
-    if (!args.check && owner.toLowerCase() !== admin.toLowerCase()) {
+    if (owner.toLowerCase() !== admin.toLowerCase()) {
         throw new Error(
             `ProxyAdmin ${proxyAdmin} of ${name} is owned by ${owner}, not the configured admin ${admin}: ` +
                 `transfer its ownership to the admin or fix namedAccounts.admin before signing anything.`
         )
     }
     const running = await slotAddress(hre, proxy.address, EIP1967_IMPLEMENTATION_SLOT)
-    if (!args.check) {
+    const initialized = BigInt(await hre.ethers.provider.getStorageAt(proxy.address, INITIALIZABLE_SLOT)) % 2n ** 64n
+    if (!args.check && initialized >= SETUP_VERSION[name]) {
         // Once initializeV2 has run, another upgradeAndCall with it is certain to revert, whatever the proxy runs:
         // refuse before deploying anything, naming the failed checks if any.
-        const slot = await hre.ethers.provider.getStorageAt(proxy.address, INITIALIZABLE_SLOT)
-        if (BigInt(slot) % 2n ** 64n >= SETUP_VERSION[name]) {
-            await assertUpgraded(hre, name, { address: proxy.address, implementation: running }, admin, guardian)
-            throw new Error(
-                `${name} ${proxy.address} already runs ${running} and is set up (--check updates the records)`
-            )
-        }
+        await assertUpgraded(hre, name, { address: proxy.address, implementation: running }, admin, guardian)
+        throw new Error(`${name} ${proxy.address} already runs ${running} and is set up (--check updates the records)`)
     }
     const git = (...gitArgs: string[]) => execFileSync('git', gitArgs, { cwd: hre.config.paths.root }).toString().trim()
     // Signers compare the commit with an independent build; on a local network nobody signs.
@@ -99,7 +98,9 @@ export async function upgradeCalldataAction(args: Args, hre: HardhatRuntimeEnvir
     const { deterministicDeployment: salt, ...options } = implementationOptions(name)
     const artifact = await hre.deployments.getExtendedArtifact(name)
     // hardhat-deploy does not check storage: refuse an implementation whose layout breaks the recorded one's.
-    const recordedLayout = (await hre.deployments.get(`${name}_Implementation`)).storageLayout
+    const recordedImplementation = await hre.deployments.get(`${name}_Implementation`)
+    const recorded = recordedImplementation.address
+    const recordedLayout = recordedImplementation.storageLayout
     if (!recordedLayout) {
         throw new Error(
             `deployments/${hre.network.name}/${name}_Implementation.json has no storageLayout to check against`
@@ -111,6 +112,16 @@ export async function upgradeCalldataAction(args: Args, hre: HardhatRuntimeEnvir
     }
     const initCodeHash = ethers.utils.keccak256(artifact.bytecode)
     const implementation = ethers.utils.getCreate2Address(CREATE2_FACTORY, salt, initCodeHash)
+    if (
+        !args.check &&
+        running.toLowerCase() !== recorded.toLowerCase() &&
+        running.toLowerCase() !== implementation.toLowerCase()
+    ) {
+        throw new Error(
+            `${name} ${proxy.address} runs ${running}, which differs from recorded implementation ${recorded}: ` +
+                `reconcile deployments/${hre.network.name}/${name}_Implementation.json before upgrading`
+        )
+    }
     if (args.deployImplementation) {
         const { deployer } = await hre.getNamedAccounts()
         const create2 = await hre.deployments.deterministic(`${name}_Implementation`, {
@@ -130,7 +141,6 @@ export async function upgradeCalldataAction(args: Args, hre: HardhatRuntimeEnvir
         else await hre.deployments.delete(`${name}_Implementation`)
         await verify(hre, implementation, [])
     }
-    const recorded = (await hre.deployments.get(`${name}_Implementation`)).address
     const code = await hre.ethers.provider.getCode(implementation)
     if (code.toLowerCase() !== artifact.deployedBytecode?.toLowerCase()) {
         throw new Error(`${implementation} is not the compiled ${name}: pass --deploy-implementation`)
@@ -138,13 +148,23 @@ export async function upgradeCalldataAction(args: Args, hre: HardhatRuntimeEnvir
 
     if (args.check) {
         await assertUpgraded(hre, name, { address: proxy.address, implementation }, admin, guardian)
+        if (initialized < SETUP_VERSION[name]) {
+            throw new Error(
+                `${name} ${proxy.address} has initialized version ${initialized}, expected at least ` +
+                    `${SETUP_VERSION[name]} (initializeV2 has not run)`
+            )
+        }
         // Record the upgrade the way hardhat-deploy would have, so later deploys and --check see it.
         const proxyAbi = (await hre.deployments.get(`${name}_Proxy`)).abi
         const abi = mergeABIs([proxyAbi, artifact.abi], { check: false, skipSupportsInterface: true })
             .filter((fragment) => fragment.type !== 'constructor')
             .concat(proxyAbi.filter((fragment) => fragment.type === 'constructor'))
         if (implementation.toLowerCase() !== recorded.toLowerCase()) {
-            await hre.deployments.save(`${name}_Implementation`, { ...artifact, address: implementation })
+            await hre.deployments.save(`${name}_Implementation`, {
+                ...artifact,
+                address: implementation,
+                args: options.args,
+            })
         }
         await hre.deployments.save(name, { ...proxy, abi, implementation })
         console.log(`${name} ${proxy.address} runs ${implementation} and is set up; recorded`)

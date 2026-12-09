@@ -3,9 +3,17 @@ import { ethers } from 'ethers'
 import hre, { deployments } from 'hardhat'
 import { HardhatRuntimeEnvironment } from 'hardhat/types'
 
-import { assertNotListedElsewhere, assertUpgraded, chainDeployments, getAdmin, getGuardian } from '../../utils/admin'
+import {
+    assertNotListedElsewhere,
+    assertUpgraded,
+    chainDeployments,
+    getAdmin,
+    getGuardian,
+    getMinters,
+} from '../../utils/admin'
+import { checkSafe } from '../../utils/safe'
 
-import { deploySafeMock, makeSafeProxy } from './safeMock'
+import { SAFE_PROXY_V141_RUNTIME, SAFE_SINGLETON, deploySafeMock, makeSafeProxy } from './safeMock'
 
 const ADMIN = '0xe178b64Acf345A48a5a9FD34CA4F8d9cbA864fCB'
 
@@ -230,6 +238,106 @@ describe('admin from named config', function () {
 
         it('passes when the proxy runs the implementation and admin and guardian hold their roles', async function () {
             expect(await failure(hreWith(IMPL, true))).to.be.undefined
+        })
+    })
+
+    describe('malformed named account addresses and checkSafe invariants', function () {
+        it('rejects shorthand zero or malformed addresses in getAdmin, getMinters, and getGuardian', async function () {
+            const badChecksum = '0xe178b64Acf345A48a5a9FD34CA4F8d9cbA864fcb'
+            for (const bad of ['0x0', 'not-an-address', badChecksum]) {
+                let adminErr: Error | undefined
+                await getAdmin(hreWithAdmin(bad)).catch((e: Error) => (adminErr = e))
+                expect(adminErr?.message, bad).to.match(/set namedAccounts\.admin\["mainnet"\]/)
+
+                let mintersErr: Error | undefined
+                await getMinters({
+                    network: { name: 'mainnet' },
+                    getNamedAccounts: async () => ({ lowMinter: bad, highMinter: HIGH_MINTER }),
+                } as never).catch((e: Error) => (mintersErr = e))
+                expect(mintersErr?.message, bad).to.match(/set namedAccounts\.lowMinter\["mainnet"\]/)
+
+                expect(await guardianError(hreWithGuardian(bad)), bad).to.match(
+                    /set namedAccounts\.guardian\["hardhat"\]/
+                )
+            }
+        })
+
+        it('rejects dirty singleton slots, duplicate or invalid owners, and invalid reference Safes in checkSafe', async function () {
+            const [, owner, secondOwner] = await hre.ethers.getSigners()
+            const safeFailure = (
+                target: string,
+                refProvider?: ethers.providers.Provider,
+                refSafe?: string
+            ): Promise<string | undefined> =>
+                checkSafe(hre.ethers.provider, 'Guardian', target, refProvider, refSafe).then(
+                    () => undefined,
+                    (e: Error) => e.message
+                )
+
+            const dirtySingleton = await makeSafeProxy([owner.address])
+            await hre.network.provider.send('hardhat_setStorageAt', [
+                dirtySingleton,
+                '0x0',
+                ethers.utils.hexZeroPad(`0x01${SAFE_SINGLETON.slice(2)}`, 32),
+            ])
+            expect(await safeFailure(dirtySingleton)).to.match(/singleton slot .* is not a clean address/)
+
+            const duplicateOwners = await makeSafeProxy([owner.address, owner.address], 2)
+            expect(await safeFailure(duplicateOwners)).to.match(/invalid or duplicate owners/)
+
+            const zeroOwner = await makeSafeProxy([owner.address, ethers.constants.AddressZero], 1)
+            expect(await safeFailure(zeroOwner)).to.match(/invalid or duplicate owners/)
+
+            const sentinelOwner = await makeSafeProxy([owner.address, ethers.utils.hexZeroPad('0x01', 20)], 1)
+            expect(await safeFailure(sentinelOwner)).to.match(/invalid or duplicate owners/)
+
+            const validSafe = await makeSafeProxy([owner.address, secondOwner.address], 2)
+            expect(await safeFailure(validSafe, hre.ethers.provider, '')).to.match(
+                /referenceProvider and referenceSafe must be provided together/
+            )
+            expect(await safeFailure(validSafe, undefined, validSafe)).to.match(
+                /referenceProvider and referenceSafe must be provided together/
+            )
+
+            const guardedReference = await makeSafeProxy([owner.address, secondOwner.address], 2)
+            await hre.network.provider.send('hardhat_setStorageAt', [
+                guardedReference,
+                ethers.utils.id('guard_manager.guard.address'),
+                ethers.utils.hexZeroPad(owner.address, 32),
+            ])
+            expect(await safeFailure(validSafe, hre.ethers.provider, guardedReference)).to.match(
+                /Guardian reference .* has a transaction guard set/
+            )
+
+            // Uninitialized ModuleManager linked list (getModulesPaginated returns ([], AddressZero)).
+            const uninitSingleton = ethers.Wallet.createRandom().address
+            const iface = new ethers.utils.Interface([
+                'function getOwners() view returns (address[])',
+                'function getThreshold() view returns (uint256)',
+                'function getModulesPaginated(address, uint256) view returns (address[], address)',
+            ])
+            const uninitTarget = ethers.Wallet.createRandom().address
+            const mockProvider = {
+                _isProvider: true,
+                getCode: async (addr: string) => (addr === uninitTarget ? SAFE_PROXY_V141_RUNTIME : '0x1234'),
+                getStorageAt: async (_addr: string, slot: string | number) =>
+                    slot === 0 ? ethers.utils.hexZeroPad(SAFE_SINGLETON, 32) : ethers.constants.HashZero,
+                getNetwork: async () => ({ chainId: 31337, name: 'hardhat' }),
+                call: async ({ data }: { data: string }) => {
+                    if (data.startsWith(iface.getSighash('getModulesPaginated'))) {
+                        return iface.encodeFunctionResult('getModulesPaginated', [[], ethers.constants.AddressZero])
+                    }
+                    if (data.startsWith(iface.getSighash('getThreshold'))) {
+                        return iface.encodeFunctionResult('getThreshold', [1])
+                    }
+                    return iface.encodeFunctionResult('getOwners', [[uninitSingleton]])
+                },
+            } as unknown as ethers.providers.Provider
+            const uninitErr = await checkSafe(mockProvider, 'Guardian', uninitTarget).then(
+                () => undefined,
+                (e: Error) => e.message
+            )
+            expect(uninitErr).to.match(/module list sentinel .* is not initialized/)
         })
     })
 })
